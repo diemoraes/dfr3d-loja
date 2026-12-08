@@ -20,7 +20,7 @@
       <div>
         <span class="etiqueta" id="h-etiqueta">Loja de impressão 3D</span>
         <h1 id="h-titulo">Impressão 3D em<br><span class="vermelho">São José dos Campos</span></h1>
-        <p class="lead" id="h-sub">Sua ideia, camada por camada. Peças, presentes e decoração impressos em 3D com acabamento caprichado. Escolha um produto da loja ou mande seu projeto e a gente faz o orçamento.</p>
+        <p class="lead" id="h-sub">Do Filamento ao Resultado. Peças, presentes e decoração impressos em 3D com acabamento caprichado. Escolha um produto da loja ou mande seu projeto e a gente faz o orçamento.</p>
         <div class="acoes">
           <a class="btn" href="/produtos"><span>Ver produtos</span></a>
           <a class="btn contorno" href="/encomenda"><span>Fazer encomenda</span></a>
@@ -80,7 +80,7 @@
     // a cada carregamento, então qualquer H1 escrito no HTML seria revertido.
     // O slogan continua aparecendo, agora como subtítulo (lead).
     document.getElementById('h-etiqueta').textContent = h.etiqueta;
-      document.getElementById('h-sub').textContent = `Sua ideia, camada por camada. ${h.subtitulo}`;
+      document.getElementById('h-sub').textContent = `Do Filamento ao Resultado. ${h.subtitulo}`;
     document.getElementById('selos').innerHTML = h.selos.map((s, i) => `<div><span class="ic">${ICONES[i % ICONES.length]}</span><div><strong>${esc(s.titulo)}</strong><span>${esc(s.texto)}</span></div></div>`).join('');
 
     const todos = [...v.destaques, ...v.promocoes, ...v.mais_vendidos, ...v.novidades];
