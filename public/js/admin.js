@@ -686,7 +686,7 @@
       <form id="form-site">
         <div class="caixa"><h3>Banner principal</h3>
           <div class="campo"><label for="s-etq">Etiqueta (texto pequeno vermelho)</label><input id="s-etq" value="${esc(h.etiqueta)}"></div>
-          <div class="campo"><label for="s-tit">Título <span class="suave">(use | para quebrar: a 2ª parte fica vermelha)</span></label><input id="s-tit" value="${esc(h.titulo)}"></div>
+          <div class="campo"><label for="s-tit">Título do banner <span class="suave">(o H1 da home é fixo no código para SEO — este campo fica guardado, mas não altera a página inicial)</span></label><input id="s-tit" value="${esc(h.titulo)}"></div>
           <div class="campo"><label for="s-sub">Texto</label><textarea id="s-sub" style="min-height:70px">${esc(h.subtitulo)}</textarea></div>
           <div class="campo"><label for="s-prod">Produto em destaque no banner</label><select id="s-prod"><option value="">— Mostrar o logo —</option>${produtosLoja.filter((x) => x.ativo).map((x) => `<option value="${esc(x.slug)}" ${x.slug === h.produto_destaque ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></div>
         </div>
