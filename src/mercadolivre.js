@@ -166,6 +166,17 @@ export function baseSemCor(titulo) {
   return { base: String(titulo || '').trim(), cor: '' };
 }
 
+/**
+ * Preço de venda no site a partir do preço do anúncio: aplica o desconto de importação
+  * configurado (padrão 15%) e arredondado para o valor comercial terminado em ,90 mais próximo.
+   * Ex.: R$ 29,99 com 15% -> R$ 25,49 -> R$ 25,90. Exportado para testes.
+    */
+export function precoSite(precoCents) {
+    const pct = config.mlDescontoImportacaoPct ?? 15;
+    const comDesconto = Math.round(precoCents * (100 - pct) / 100);
+    const arredondado = Math.round((comDesconto - 90) / 100) * 100 + 90;
+    return Math.max(90, arredondado);
+}
 /** Converte um anúncio do ML em dados prontos para a tabela produtos (sem tocar no banco). Exportado para testes. */
 export function anuncioParaProduto(it, descricao = '', nomeCategoria = '') {
   const attr = (id) => (it.attributes || []).find((a) => a.id === id)?.value_name || '';
@@ -184,7 +195,7 @@ export function anuncioParaProduto(it, descricao = '', nomeCategoria = '') {
   const vars = it.variations || [];
   const variacoes = vars.map((v) => ({
     nome: (v.attribute_combinations || []).map((c) => c.value_name).filter(Boolean).join(' / ').slice(0, 60) || `Opção ${v.id}`,
-    preco_cents: Math.round((v.price ?? it.price) * 100),
+    preco_cents: precoSite(Math.round((v.price ?? it.price) * 100)),
     estoque: v.available_quantity ?? 0,
   }));
   const rotulo = vars[0]?.attribute_combinations?.map((c) => c.name).filter(Boolean).join(' / ').slice(0, 30) || 'Tamanho';
@@ -197,9 +208,9 @@ export function anuncioParaProduto(it, descricao = '', nomeCategoria = '') {
     nome: String(it.title || '').slice(0, 120),
     descricao: String(descricao || '').slice(0, 5000),
     categoria: categoriaDaLoja(it.title || '', nomeCategoria),
-    preco_cents: Math.round((it.price || 0) * 100),
+    preco_cents: precoSite(Math.round((it.price || 0) * 100)),
     estoque,
-    prazo_dias: 0,
+    prazo_dias: 2,
     cores: cores.join(', ').slice(0, 400),
     peso_g: Math.max(1, Math.round(peso) || 200),
     largura_cm: Math.max(1, Math.round(larg) || 10),
@@ -242,7 +253,7 @@ export async function listarAnuncios() {
     for (const r of lote) {
       const b = r.body; if (!b || r.code !== 200) continue;
       const { base, cor } = baseSemCor(b.title);
-      lista.push({ id: b.id, titulo: b.title, preco_cents: Math.round((b.price || 0) * 100), quantidade: b.available_quantity ?? 0, status: b.status,
+      lista.push({ id: b.id, titulo: b.title, preco_cents: Math.round((b.price || 0) * 100), preco_site_cents: precoSite(Math.round((b.price || 0) * 100)), quantidade: b.available_quantity ?? 0, status: b.status,
         link: b.permalink, miniatura: b.secure_thumbnail || b.thumbnail || '', variacoes: (b.variations || []).length, vendidos: b.sold_quantity || 0,
         importado: importados.has(b.id), grupo: normalizar(base), cor });
     }

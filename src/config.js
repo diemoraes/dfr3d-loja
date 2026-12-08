@@ -62,6 +62,7 @@ export function aplicarAjustes(novos = salvos) {
     loja: { nome: v('LOJA_NOME') || 'DFR 3D Impressão', responsavel: v('LOJA_RESPONSAVEL'), cidade: v('LOJA_CIDADE'), cidadeForo: v('LOJA_CIDADE') },
     mp: { accessToken: v('MP_ACCESS_TOKEN'), webhookSecret: v('MP_WEBHOOK_SECRET') },
     pixDescontoPct: Math.min(Math.max(Number(v('PIX_DESCONTO').replace(',', '.')) || 0, 0), 50),
+        mlDescontoImportacaoPct: (() => { const bruto = v('ML_DESCONTO_IMPORTACAO').trim(); const n = bruto === '' ? 15 :Number(bruto.replace(',', '.')); return Number.isFinite(n) ? Math.min(Math.max(n, 0), 50) : 15; })(),
     pedidoExpiraHoras: Math.max(Number(v('PEDIDO_EXPIRA_HORAS')) || 72, 1),
     melhorEnvio: {
       token: v('MELHOR_ENVIO_TOKEN'), sandbox: v('MELHOR_ENVIO_SANDBOX') === 'true',

@@ -373,7 +373,7 @@ export function rotasAdmin(r) {
       email: emailAtivo(), email_admin: config.email.admin, celular: celularAtivo(),
       telegram: Boolean(config.telegram.token), whatsapp_callmebot: Boolean(config.callmebot.apikey),
       analytics: { ga: Boolean(config.analytics.ga), pixel: Boolean(config.analytics.metaPixel) },
-      ml: { configurado: ML.mlConfigurado(), conectado: ML.mlConectado(), conta, webhook: `${config.baseUrl}/api/webhooks/mercadolivre`, redirect: `${config.baseUrl}/api/admin/ml/callback` },
+      ml: { configurado: ML.mlConfigurado(), conectado: ML.mlConectado(), conta, desconto_importacao: config.mlDescontoImportacaoPct, webhook: `${config.baseUrl}/api/webhooks/mercadolivre`, redirect: `${config.baseUrl}/api/admin/ml/callback` },
       backups: listarBackups(), ultimo_backup: lerAjuste('ultimo_backup'),
       expira_horas: config.pedidoExpiraHoras, banco: ehMysql ? 'MySQL' : 'SQLite (arquivo)',
       google: Boolean(config.google.clientId && config.google.clientSecret), google_redirect: `${config.baseUrl}/api/conta/google/callback`,

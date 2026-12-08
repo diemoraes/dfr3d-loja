@@ -108,6 +108,7 @@ export const SECOES = [
     campos: [
       { chave: 'ML_CLIENT_ID', rotulo: 'App ID', tipo: 'texto' },
       { chave: 'ML_CLIENT_SECRET', rotulo: 'Chave secreta', tipo: 'segredo' },
+      { chave: 'ML_DESCONTO_IMPORTACAO', rotulo: 'Desconto na importação (%)', tipo: 'numero', padrao: '15', min: 0, max: 50, ajuda: 'Desconto aplicado ao preço do anúncio ao importar para a loja (no site não há comissão nem frete do Mercado Livre).  O preço final é arredondado para valor comercial terminado em ,90. Vazio = 15%.' },
     ],
   },
   {
