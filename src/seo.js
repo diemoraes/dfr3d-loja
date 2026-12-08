@@ -62,7 +62,7 @@ export function renderizar(arquivo, pathname) {
     } else {
       const p = produtoPublico(linha);
       const descricao = (p.descricao || `${p.nome} impresso em 3D pela ${config.loja.nome}.`).replace(/\s+/g, ' ').slice(0, 155);
-      const titulo = `${p.nome} | ${config.loja.nome}`;
+      const titulo = `${p.nome} | DFR 3D`;
       const reviews = db.prepare('SELECT nome, nota, comentario, criado_em FROM avaliacoes WHERE produto_id = ? AND aprovada = 1 ORDER BY id DESC LIMIT 5').all(p.id);
       const preco = (p.preco_cents / 100).toFixed(2);
       head = metaBasica({ titulo, descricao, imagem: p.imagens[0] || '/img/logo.png', url, tipo: 'product',
