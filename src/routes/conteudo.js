@@ -24,8 +24,14 @@ export const FAQ_PADRAO = [
   { p: 'E se a peça chegar com defeito?', r: 'Fale com a gente com fotos: refazemos, trocamos ou devolvemos o valor. Veja a política de trocas.' },
 ];
 export const HOME_PADRAO = {
-  etiqueta: 'Impressão 3D em São José dos Campos',
-  titulo: 'Sua ideia,|camada por camada.',
+    // A etiqueta era idêntica ao novo H1 ("Impressão 3D em São José dos Campos") e
+  // ficaria repetida logo acima dele; o padrão passa a ser "Loja de impressão 3D".
+  // Atenção: se o banco já tiver um ajuste "home" salvo, o valor salvo prevalece
+  // sobre este padrão — nesse caso, basta re-salvar a Página inicial no painel.
+  etiqueta: 'Loja de impressão 3D',
+  // O H1 da home é fixo em public/index.html e o JS não o sobrescreve mais; este
+  // campo continua existindo no painel, mas só como dado guardado (ver admin.js).
+  titulo: 'Impressão 3D em|São José dos Campos',
   subtitulo: 'Peças, presentes e decoração impressos em 3D com acabamento caprichado. Escolha um produto da loja ou mande seu projeto e a gente faz o orçamento.',
   produto_destaque: '', // slug do produto do banner (vazio = logo)
   selos: [
