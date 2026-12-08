@@ -33,8 +33,14 @@ function dadosProduto(b) {
   const preco = variacoes.length ? Math.min(...variacoes.map((v) => v.preco_cents)) : reais(b.preco);
   exigir(Number.isFinite(preco) && preco > 0, 'Informe um preço válido.');
   const num = (v, d) => Math.max(1, Math.floor(Number(v) || d));
-  const mlId = limpar(b.ml_item_id, 30).toUpperCase().replace(/[^A-Z0-9]/g, '');
-  exigir(!mlId || /^MLB\d+$/.test(mlId), 'Código do anúncio do Mercado Livre inválido (ex.: MLB1234567890).');
+  // Um produto pode ter vários anúncios do ML (um por cor, separados por vírgula) — o resto
+  // do sistema já trata assim (idsDoProduto em src/mercadolivre.js). A validação antiga só
+  // aceitava um código único e cortava o valor em 30 caracteres, o que impedia salvar o produto.
+  const mlIds = limpar(b.ml_item_id, 255).toUpperCase().split(',').map((s) => s.trim()).filter(Boolean);
+  exigir(mlIds.length <= 10, 'No máximo 10 anúncios do Mercado Livre por produto.');
+  exigir(new Set(mlIds).size === mlIds.length, 'Há códigos do Mercado Livre repetidos.');
+  exigir(mlIds.every((id) => /^MLB\d+$/.test(id)), 'Código do anúncio do Mercado Livre inválido (ex.: MLB1234567890). Use um ou mais códigos separados por vírgula.');
+  const mlId = mlIds.join(',');
   return {
     nome,
     descricao: limpar(b.descricao, 5000),

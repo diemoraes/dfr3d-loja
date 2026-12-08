@@ -449,8 +449,8 @@
           <div class="campo"><label for="p-comp" class="suave">Comprimento (cm)</label><input id="p-comp" type="number" min="1" value="${p.comprimento_cm}"></div>
         </div>
         <div class="campo"><label for="p-ml">Anúncio no Mercado Livre <span class="suave">(opcional — sincroniza o estoque)</span></label>
-          <div class="copiar"><input id="p-ml" value="${esc(p.ml_item_id)}" placeholder="MLB1234567890"><button type="button" class="btn pequeno contorno" id="ver-ml"><span>Verificar</span></button></div>
-          <div class="ajuda" id="ml-info">Só sincroniza produtos com estoque controlado (não "sob demanda").</div></div>
+          <div class="copiar"><input id="p-ml" value="${esc(p.ml_item_id)}" placeholder="MLB1234567890, MLB0987654321"><button type="button" class="btn pequeno contorno" id="ver-ml"><span>Verificar</span></button></div>
+          <div class="ajuda" id="ml-info">Só sincroniza produtos com estoque controlado (não "sob demanda"). Um código por cor, separados por vírgula.</div></div>
         <div style="display:flex;gap:1.5rem;flex-wrap:wrap;margin:.5rem 0 1rem">
           <label class="toggle"><input type="checkbox" id="p-ativo" ${p.ativo ? 'checked' : ''}> À venda na loja</label>
           <label class="toggle"><input type="checkbox" id="p-dest" ${p.destaque ? 'checked' : ''}> Destaque na página inicial</label>
@@ -464,10 +464,14 @@
     $('#add-var').onclick = () => { $('#variacoes').insertAdjacentHTML('beforeend', linhaVariacao('', '')); $('#variacoes .var:last-child input').focus(); };
     $('#variacoes').onclick = (e) => { const b = e.target.closest('[data-rm]'); if (b) b.closest('.var').remove(); };
     $('#ver-ml').onclick = async () => {
-      const id = $('#p-ml').value.trim(); if (!id) return;
-      $('#ml-info').textContent = 'Consultando…';
-      try { const a = await api('/api/admin/ml/anuncio/' + encodeURIComponent(id)); $('#ml-info').innerHTML = `✔ <a href="${esc(a.link)}" target="_blank">${esc(a.titulo)}</a> · ${a.quantidade} disponível(is) · ${esc(a.status)}`; }
-      catch (err) { $('#ml-info').textContent = err.message; }
+      const ids = $('#p-ml').value.split(',').map((x) => x.trim()).filter(Boolean); if (!ids.length) return;
+  $('#ml-info').textContent = 'Consultando…';
+  const linhas = [];
+  for (const id of ids) {
+    try { const a = await api('/api/admin/ml/anuncio/' + encodeURIComponent(id)); linhas.push(`✔ <a href="${esc(a.link)}" target="_blank">${esc(a.titulo)}</a> · ${a.quantidade} disponível(is) · ${esc(a.status)}`); }
+    catch (err) { linhas.push(`✖ ${esc(id)}: ${esc(err.message)}`); }
+  }
+  $('#ml-info').innerHTML = linhas.join('<br>');
     };
     $('#p-sob').onchange = (e) => { $('#p-estoque').disabled = e.target.checked; if (!e.target.checked && !$('#p-estoque').value) $('#p-estoque').value = 1; };
     $('#form-produto').onsubmit = async (ev) => {
