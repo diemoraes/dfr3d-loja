@@ -10,17 +10,17 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Saira:ital,wght@1,600;1,700;1,800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/style.css">
-  <title>DFR 3D Impressão | Peças, presentes e decoração impressos em 3D</title>
-  <meta name="description" content="Loja de impressão 3D em São José dos Campos: decoração, presentes, personalizados e peças sob encomenda. Pix com desconto, até 12x e envio para todo o Brasil.">
+  <title>Impressão 3D em São José dos Campos | DFR 3D</title>
+  <meta name="description" content="Impressão 3D em São José dos Campos: decoração, presentes e peças sob encomenda. Pix com desconto, até 12x e envio para todo o Brasil.">
 </head>
 <body>
 <main id="conteudo">
   <section class="hero">
     <div class="container">
       <div>
-        <span class="etiqueta" id="h-etiqueta">Impressão 3D em São José dos Campos</span>
-        <h1 id="h-titulo">Sua ideia,<br><span class="vermelho">camada por camada.</span></h1>
-        <p class="lead" id="h-sub">Peças, presentes e decoração impressos em 3D com acabamento caprichado.</p>
+        <span class="etiqueta" id="h-etiqueta">Loja de impressão 3D</span>
+        <h1 id="h-titulo">Impressão 3D em<br><span class="vermelho">São José dos Campos</span></h1>
+        <p class="lead" id="h-sub">Sua ideia, camada por camada. Peças, presentes e decoração impressos em 3D com acabamento caprichado. Escolha um produto da loja ou mande seu projeto e a gente faz o orçamento.</p>
         <div class="acoes">
           <a class="btn" href="/produtos"><span>Ver produtos</span></a>
           <a class="btn contorno" href="/encomenda"><span>Fazer encomenda</span></a>
@@ -75,10 +75,12 @@
 
   Promise.all([DFR.site(), DFR.api('/api/vitrine')]).then(([site, v]) => {
     const h = site.home;
-    const [l1, l2] = h.titulo.split('|');
+    // O H1 da home é fixo no HTML acima (SEO) e NÃO é mais sobrescrito aqui:
+    // antes, o título do banner vindo do painel (/api/site) substituía o H1
+    // a cada carregamento, então qualquer H1 escrito no HTML seria revertido.
+    // O slogan continua aparecendo, agora como subtítulo (lead).
     document.getElementById('h-etiqueta').textContent = h.etiqueta;
-    document.getElementById('h-titulo').innerHTML = `${esc(l1)}${l2 ? `<br><span class="vermelho">${esc(l2)}</span>` : ''}`;
-    document.getElementById('h-sub').textContent = h.subtitulo;
+      document.getElementById('h-sub').textContent = `Sua ideia, camada por camada. ${h.subtitulo}`;
     document.getElementById('selos').innerHTML = h.selos.map((s, i) => `<div><span class="ic">${ICONES[i % ICONES.length]}</span><div><strong>${esc(s.titulo)}</strong><span>${esc(s.texto)}</span></div></div>`).join('');
 
     const todos = [...v.destaques, ...v.promocoes, ...v.mais_vendidos, ...v.novidades];
