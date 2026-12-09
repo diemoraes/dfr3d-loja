@@ -18,6 +18,17 @@ export function dataHoraLocal(deslocamentoMs = 0) {
 
 if (ehMysql) {
   for (const t of TABELAS_MYSQL) db.exec(t);
+  // Tabela nova do multi-conta (não está em esquema-mysql.js): criada aqui para não
+  // depender de alteração naquele arquivo. O `IF NOT EXISTS` torna a criação idempotente.
+  db.exec(`CREATE TABLE IF NOT EXISTS ml_vinculos (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    produto_id INT NOT NULL,
+    ml_item_id VARCHAR(30) NOT NULL,
+    conta_user_id VARCHAR(30) NOT NULL,
+    UNIQUE KEY uq_ml_vinculo (produto_id, ml_item_id),
+    INDEX idx_ml_vinculos_item (ml_item_id),
+    INDEX idx_ml_vinculos_produto (produto_id)
+  )`);
 } else db.exec(`
 CREATE TABLE IF NOT EXISTS produtos (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -182,6 +193,19 @@ CREATE TABLE IF NOT EXISTS ajustes (
   chave  TEXT PRIMARY KEY,
   valor  TEXT
 );
+
+-- Vínculo produto ↔ anúncio do Mercado Livre ↔ conta (multi-conta): um produto pode ter
+-- códigos das duas contas (mesmo produto anunciado nas duas). A coluna produtos.ml_item_id
+-- continua existindo (transição) como a união dos códigos, mas a conta de cada código está aqui.
+CREATE TABLE IF NOT EXISTS ml_vinculos (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  produto_id    INTEGER NOT NULL REFERENCES produtos(id) ON DELETE CASCADE,
+  ml_item_id    TEXT NOT NULL,
+  conta_user_id TEXT NOT NULL,
+  UNIQUE (produto_id, ml_item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_ml_vinculos_item ON ml_vinculos(ml_item_id);
+CREATE INDEX IF NOT EXISTS idx_ml_vinculos_produto ON ml_vinculos(produto_id);
 
 CREATE INDEX IF NOT EXISTS idx_pedidos_status ON pedidos(status);
 CREATE INDEX IF NOT EXISTS idx_produtos_ativo ON produtos(ativo);
