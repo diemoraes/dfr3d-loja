@@ -240,11 +240,13 @@ if (!ehMysql) db.exec('CREATE INDEX IF NOT EXISTS idx_pedidos_cliente ON pedidos
 
 // ml_item_id era VARCHAR(40) (1 código MLB); agora guarda vários, separados por vírgula, quando
 // a importação do Mercado Livre une anúncios que só mudam de cor num produto só.
+// Produtos com variações de tamanho e cor chegam a 18 códigos (2 tamanhos × 9 cores = 251
+// caracteres, no limite do VARCHAR(255)); por isso a coluna vira TEXT, sem teto.
 if (ehMysql) {
   const col = db.prepare(
     "SELECT CHARACTER_MAXIMUM_LENGTH len FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'produtos' AND COLUMN_NAME = 'ml_item_id'"
   ).get();
-  if (col && col.len < 255) db.exec("ALTER TABLE produtos MODIFY ml_item_id VARCHAR(255) NOT NULL DEFAULT ''");
+  if (col && col.len !== null && col.len < 1000) db.exec("ALTER TABLE produtos MODIFY ml_item_id TEXT NOT NULL");
 }
 
 // ---------- Primeira vez no MySQL: copia os dados do SQLite antigo (se existir) ----------
