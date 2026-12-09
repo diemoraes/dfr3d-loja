@@ -237,11 +237,18 @@ export async function listarAnuncios() {
   const t = await token();
   const ids = [];
   for (const status of ['active', 'paused']) {
-    for (let offset = 0; offset < 1000; offset += 50) {
-      const r = await ml(`/users/${t.user_id}/items/search?status=${status}&limit=50&offset=${offset}`);
+    // A busca por offset foi descontinuada pelo Mercado Livre ("Resource deprecated -
+    // client no longer allowed to consume this resource"). A listagem agora usa
+    // search_type=scan, com scroll_id (expira em 5 min, por isso o laço é sequencial).
+    let scrollId;
+    for (;;) {
+      let caminho = `/users/${t.user_id}/items/search?search_type=scan&status=${status}&limit=100`;
+      if (scrollId) caminho += `&scroll_id=${encodeURIComponent(scrollId)}`;
+      const r = await ml(caminho);
       const pagina = r.results || [];
       ids.push(...pagina);
-      if (pagina.length < 50) break; // última página
+      scrollId = r.scroll_id;
+      if (!scrollId || pagina.length === 0) break; // fim da listagem
     }
   }
   const unicos = [...new Set(ids)];
@@ -249,14 +256,7 @@ export async function listarAnuncios() {
   const importados = new Set(db.prepare("SELECT ml_item_id FROM produtos WHERE ml_item_id != ''").all().flatMap((p) => idsDoProduto(p.ml_item_id)));
   const lista = [];
   for (let i = 0; i < unicos.length; i += 20) {
-    // GET /items?ids= foi descontinuado pelo Mercado Livre ("Resource deprecated -
-    // client no longer allowed to consume this resource"). A leitura em lote agora
-    // é POST /items/bulk, com os ids no corpo. A resposta mantém o mesmo formato
-    // [{code, body}] do multi-get antigo, então o resto do laço não muda.
-    const lote = await ml('/items/bulk', {
-      method: 'POST',
-      body: JSON.stringify({ ids: unicos.slice(i, i + 20) }),
-    });
+    const lote = await ml(`/items?ids=${unicos.slice(i, i + 20).join(',')}&attributes=id,title,price,available_quantity,status,permalink,secure_thumbnail,thumbnail,variations,sold_quantity`);
     for (const r of lote) {
       const b = r.body; if (!b || r.code !== 200) continue;
       const { base, cor } = baseSemCor(b.title);
