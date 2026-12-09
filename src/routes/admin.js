@@ -132,7 +132,12 @@ export function rotasAdmin(r) {
     const info = db.prepare(`INSERT INTO produtos (slug, ${CAMPOS.join(', ')}) VALUES (?, ${CAMPOS.map(() => '?').join(', ')})`)
       .run(slugUnico(d.nome), ...CAMPOS.map((c) => d[c]));
     const novo = db.prepare('SELECT * FROM produtos WHERE id = ?').get(info.lastInsertRowid);
-    if (novo.ml_item_id) sincronizarML([novo.id]);
+    // Códigos digitados na ficha vão para ml_vinculos (conta principal, salvo os já conhecidos).
+    // Sem ML conectado não há conta para atribuir: os códigos ficam só na coluna, como antes.
+    if (novo.ml_item_id) {
+      if (ML.mlConectado()) ML.definirVinculos(novo.id, ML.idsDoProduto(novo.ml_item_id));
+      sincronizarML([novo.id]);
+    }
     sendJson(res, 201, produtoAdmin(novo));
   });
 
@@ -143,6 +148,7 @@ export function rotasAdmin(r) {
     const d = dadosProduto(await readJson(req));
     const slug = d.nome === atual.nome ? atual.slug : slugUnico(d.nome, atual.id);
     db.prepare(`UPDATE produtos SET slug = ?, ${CAMPOS.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`).run(slug, ...CAMPOS.map((c) => d[c]), atual.id);
+    if (ML.mlConectado()) ML.definirVinculos(atual.id, ML.idsDoProduto(d.ml_item_id));
     if (d.ml_item_id && (d.estoque !== atual.estoque || d.ml_item_id !== atual.ml_item_id)) sincronizarML([atual.id]);
     sendJson(res, 200, produtoAdmin(db.prepare('SELECT * FROM produtos WHERE id = ?').get(atual.id)));
   });
@@ -152,6 +158,7 @@ export function rotasAdmin(r) {
     const p = db.prepare('SELECT * FROM produtos WHERE id = ?').get(Number(params.id));
     if (!p) throw new HttpError(404, 'Produto não encontrado.');
     lerJson(p.imagens).forEach(apagarImagem);
+    ML.removerVinculosProduto(p.id);
     db.prepare('DELETE FROM produtos WHERE id = ?').run(p.id);
     sendJson(res, 200, { ok: true });
   });
@@ -364,8 +371,9 @@ export function rotasAdmin(r) {
   // ---------- Integrações, testes e backup ----------
   r.get('/api/admin/integracoes', async (req, res) => {
     exigirAdmin(req);
-    let conta = null;
-    if (ML.mlConectado()) conta = await ML.contaML().catch((e) => ({ erro: e.message }));
+    let contas = [];
+    if (ML.mlConectado()) contas = await ML.contasML().catch(() => []);
+    const conta = contas.find((c) => c.principal) || contas[0] || null;
     sendJson(res, 200, {
       loja: { ok: true, nome: config.loja.nome, cidade: config.loja.cidade },
       mercado_pago: mpAtivo(), webhook_mp: Boolean(config.mp.webhookSecret), pix_desconto: config.pixDescontoPct,
@@ -373,7 +381,7 @@ export function rotasAdmin(r) {
       email: emailAtivo(), email_admin: config.email.admin, celular: celularAtivo(),
       telegram: Boolean(config.telegram.token), whatsapp_callmebot: Boolean(config.callmebot.apikey),
       analytics: { ga: Boolean(config.analytics.ga), pixel: Boolean(config.analytics.metaPixel) },
-      ml: { configurado: ML.mlConfigurado(), conectado: ML.mlConectado(), conta, desconto_importacao: config.mlDescontoImportacaoPct, webhook: `${config.baseUrl}/api/webhooks/mercadolivre`, redirect: `${config.baseUrl}/api/admin/ml/callback` },
+      ml: { configurado: ML.mlConfigurado(), conectado: ML.mlConectado(), conta, contas, desconto_importacao: config.mlDescontoImportacaoPct, webhook: `${config.baseUrl}/api/webhooks/mercadolivre`, redirect: `${config.baseUrl}/api/admin/ml/callback` },
       backups: listarBackups(), ultimo_backup: lerAjuste('ultimo_backup'),
       expira_horas: config.pedidoExpiraHoras, banco: ehMysql ? 'MySQL' : 'SQLite (arquivo)',
       google: Boolean(config.google.clientId && config.google.clientSecret), google_redirect: `${config.baseUrl}/api/conta/google/callback`,
@@ -418,28 +426,40 @@ export function rotasAdmin(r) {
     try { await ML.conectar(query.get('code')); redirect(res, '/admin#integracoes?ml=ok'); }
     catch (e) { console.error(e.message); redirect(res, '/admin#integracoes?ml=erro'); }
   });
-  r.post('/api/admin/ml/desconectar', (req, res) => { exigirAdmin(req); ML.desconectar(); sendJson(res, 200, { ok: true }); });
-  r.get('/api/admin/ml/anuncio/:id', async (req, res, { params }) => {
+  r.post('/api/admin/ml/desconectar', async (req, res) => {
     exigirAdmin(req);
-    sendJson(res, 200, await ML.lerAnuncio(params.id.toUpperCase()));
+    const b = await readJson(req).catch(() => ({}));
+    ML.desconectar(b.user_id ? String(b.user_id) : undefined);
+    sendJson(res, 200, { ok: true });
+  });
+  r.post('/api/admin/ml/principal', async (req, res) => {
+    exigirAdmin(req);
+    const b = await readJson(req);
+    ML.definirPrincipal(String(b.user_id || ''));
+    sendJson(res, 200, { ok: true });
+  });
+  r.get('/api/admin/ml/anuncio/:id', async (req, res, { params, query }) => {
+    exigirAdmin(req);
+    sendJson(res, 200, await ML.lerAnuncio(params.id.toUpperCase(), query.get('conta') || undefined));
   });
   // Importação de anúncios do ML como produtos da loja
-  r.get('/api/admin/ml/anuncios', async (req, res) => {
+  r.get('/api/admin/ml/anuncios', async (req, res, { query }) => {
     exigirAdmin(req);
-    sendJson(res, 200, await ML.listarAnuncios());
+    sendJson(res, 200, await ML.listarAnuncios(query.get('conta') || undefined));
   });
   r.post('/api/admin/ml/importar', async (req, res) => {
     exigirAdmin(req);
     const b = await readJson(req);
     const ids = (Array.isArray(b.ids) ? b.ids : []).map((x) => limpar(x, 30)).filter(Boolean).slice(0, 200);
     exigir(ids.length, 'Escolha pelo menos um anúncio.');
+    const conta = b.conta ? String(b.conta) : undefined;
     const colunas = [...CAMPOS, 'imagens'];
     const inserirProduto = (d) => {
       const info = db.prepare(`INSERT INTO produtos (slug, ${colunas.join(', ')}) VALUES (?, ${colunas.map(() => '?').join(', ')})`)
         .run(slugUnico(d.nome), ...colunas.map((c) => d[c]));
       return Number(info.lastInsertRowid);
     };
-    const r = await ML.importarAnuncios(ids, { salvarFoto: salvarImagemBuffer, inserirProduto });
+    const r = await ML.importarAnuncios(ids, conta, { salvarFoto: salvarImagemBuffer, inserirProduto });
     sendJson(res, 200, r);
   });
 

@@ -450,7 +450,7 @@
         </div>
         <div class="campo"><label for="p-ml">Anúncio no Mercado Livre <span class="suave">(opcional — sincroniza o estoque)</span></label>
           <div class="copiar"><input id="p-ml" value="${esc(p.ml_item_id)}" placeholder="MLB1234567890, MLB0987654321"><button type="button" class="btn pequeno contorno" id="ver-ml"><span>Verificar</span></button></div>
-          <div class="ajuda" id="ml-info">Só sincroniza produtos com estoque controlado (não "sob demanda"). Um código por cor, separados por vírgula.</div></div>
+          <div class="ajuda" id="ml-info">Só sincroniza produtos com estoque controlado (não "sob demanda"). Um código por cor, separados por vírgula. Códigos de qualquer conta conectada; ao salvar, códigos novos são atribuídos à conta principal.</div></div>
         <div style="display:flex;gap:1.5rem;flex-wrap:wrap;margin:.5rem 0 1rem">
           <label class="toggle"><input type="checkbox" id="p-ativo" ${p.ativo ? 'checked' : ''}> À venda na loja</label>
           <label class="toggle"><input type="checkbox" id="p-dest" ${p.destaque ? 'checked' : ''}> Destaque na página inicial</label>
@@ -468,7 +468,7 @@
   $('#ml-info').textContent = 'Consultando…';
   const linhas = [];
   for (const id of ids) {
-    try { const a = await api('/api/admin/ml/anuncio/' + encodeURIComponent(id)); linhas.push(`✔ <a href="${esc(a.link)}" target="_blank">${esc(a.titulo)}</a> · ${a.quantidade} disponível(is) · ${esc(a.status)}`); }
+    try { const a = await api('/api/admin/ml/anuncio/' + encodeURIComponent(id)); linhas.push(`✔ <a href="${esc(a.link)}" target="_blank">${esc(a.titulo)}</a> · ${a.quantidade} disponível(is) · ${esc(a.status)}${a.conta ? ` · conta ${esc(a.conta.apelido || String(a.conta.id))}` : ' · conta não conectada no painel'}`); }
     catch (err) { linhas.push(`✖ ${esc(id)}: ${esc(err.message)}`); }
   }
   $('#ml-info').innerHTML = linhas.join('<br>');
@@ -932,8 +932,14 @@
 
       <div class="caixa"><h3>Mercado Livre — estoque sincronizado</h3>
         ${!i.ml.configurado ? `<p class="suave">1. Crie um app em <a href="https://developers.mercadolivre.com.br/devcenter" target="_blank">developers.mercadolivre.com.br</a><br>2. Em "URI de redirect" use: <code>${esc(i.ml.redirect)}</code><br>3. Em "Notificações" use: <code>${esc(i.ml.webhook)}</code> e marque o tópico <b>orders_v2</b><br>4. Preencha App ID e Chave secreta em ⚙️ Configurações → Mercado Livre (vale na hora).</p>`
-          : i.ml.conectado ? `<p>Conectado${i.ml.conta?.apelido ? ` como <strong>${esc(i.ml.conta.apelido)}</strong>` : ''}${i.ml.conta?.erro ? ` <span class="vermelho">(${esc(i.ml.conta.erro)})</span>` : ''}. Importe seus anúncios como produtos da loja (já ficam vinculados e com o estoque sincronizado) ou vincule um produto existente ao anúncio (MLB…) na ficha dele.</p>
-            <div class="acoes-gaveta"><button class="btn pequeno" id="ml-importar"><span>📥 Importar anúncios</span></button><button class="btn pequeno contorno" id="ml-sync"><span>Enviar estoque agora</span></button><button class="link-btn" id="ml-sair">desconectar</button></div>`
+          : i.ml.conectado ? `<p>Importe seus anúncios como produtos da loja (já ficam vinculados e com o estoque sincronizado) ou vincule um produto existente ao anúncio (MLB…) na ficha dele. Um mesmo produto pode ter anúncios das duas contas — o estoque vai para os dois.</p>
+            ${(i.ml.contas || []).map((c) => `<div style="display:flex;gap:.6rem;align-items:center;padding:.5rem 0;border-bottom:1px solid var(--linha)">
+              <span style="font-size:1.1rem">${c.principal ? '⭐' : '🟡'}</span>
+              <div style="flex:1;min-width:0"><strong>${esc(c.apelido || `Conta ${c.id}`)}</strong>${c.principal ? ' <span class="suave">(principal)</span>' : ''}<div class="suave" style="font-size:.85rem">ID ${esc(String(c.id))}${c.expira ? ` · token válido até ${new Date(c.expira).toLocaleString('pt-BR')}` : ''}${c.erro ? ` · <span class="vermelho">${esc(c.erro)}</span>` : ''}</div></div>
+              ${c.principal ? '' : `<button type="button" class="btn pequeno contorno" data-ml-principal="${esc(String(c.id))}">tornar principal</button>`}
+              <button type="button" class="link-btn" data-ml-sair="${esc(String(c.id))}">desconectar</button>
+            </div>`).join('')}
+            <div class="acoes-gaveta"><button class="btn pequeno" id="ml-importar"><span>📥 Importar anúncios</span></button><button class="btn pequeno contorno" id="ml-sync"><span>Enviar estoque agora</span></button><a class="btn pequeno contorno" href="/api/admin/ml/conectar"><span>Conectar outra conta</span></a></div>`
           : '<a class="btn pequeno" href="/api/admin/ml/conectar"><span>Conectar conta do Mercado Livre</span></a>'}
       </div>
 
@@ -946,16 +952,24 @@
     $('#testar').onclick = async () => { try { const r = await api('/api/admin/testar-avisos', { method: 'POST' }); toast(Object.entries(r).map(([k, v]) => `${k}: ${v}`).join(' · ')); } catch (e) { toast(e.message); } };
     $('#backup-agora').onclick = async () => { try { await api('/api/admin/backup', { method: 'POST' }); toast('Backup feito.'); integracoes(); } catch (e) { toast(e.message); } };
     $('#ml-sync')?.addEventListener('click', async () => { try { const r = await api('/api/admin/ml/sincronizar', { method: 'POST' }); toast(`${r.enviados} anúncio(s) atualizado(s)${r.erros.length ? ` · ${r.erros.length} erro(s): ${r.erros[0]}` : ''}`); } catch (e) { toast(e.message); } });
-    $('#ml-sair')?.addEventListener('click', async () => { if (confirm('Desconectar o Mercado Livre?')) { await api('/api/admin/ml/desconectar', { method: 'POST' }); integracoes(); } });
+    document.querySelectorAll('[data-ml-sair]').forEach((b) => b.addEventListener('click', async () => { if (confirm('Desconectar esta conta do Mercado Livre? Os produtos vinculados a ela deixam de sincronizar o estoque.')) { await api('/api/admin/ml/desconectar', { method: 'POST', body: { user_id: b.dataset.mlSair } }); integracoes(); } }));
+    document.querySelectorAll('[data-ml-principal]').forEach((b) => b.addEventListener('click', async () => { await api('/api/admin/ml/principal', { method: 'POST', body: { user_id: b.dataset.mlPrincipal } }); integracoes(); }));
     $('#ml-importar')?.addEventListener('click', importarDoML);
   }
 
-  // Importação de anúncios do Mercado Livre → produtos
+  // Importação de anúncios do Mercado Livre → produtos (com seletor de conta)
   async function importarDoML() {
-    abrirGaveta('<span class="etiqueta">Mercado Livre</span><h2>Importar anúncios</h2><p class="carregando">Buscando seus anúncios no Mercado Livre…</p>');
+    let contas = [];
+    try { const i = await api('/api/admin/integracoes'); contas = i.ml.contas || []; } catch { contas = []; }
+    let contaSel = String((contas.find((c) => c.principal) || contas[0] || {}).id || '');
+    const seletor = () => contas.length > 1 ? `<label class="suave" style="display:block;margin-bottom:.6rem">Conta do Mercado Livre: <select id="ml-conta">${contas.map((c) => `<option value="${esc(String(c.id))}" ${String(c.id) === contaSel ? 'selected' : ''}>${esc(c.apelido || `Conta ${c.id}`)}${c.principal ? ' (principal)' : ''}</option>`).join('')}</select></label>` : '';
+    const trocarConta = () => { contaSel = $('#ml-conta').value; carregar(); };
+    const carregar = async () => {
+    abrirGaveta(`<span class="etiqueta">Mercado Livre</span><h2>Importar anúncios</h2>${seletor()}<p class="carregando">Buscando seus anúncios no Mercado Livre…</p>`);
+    $('#ml-conta')?.addEventListener('change', trocarConta);
     let lista;
-    try { lista = await api('/api/admin/ml/anuncios'); }
-    catch (e) { $('#gaveta-conteudo').innerHTML = `<span class="etiqueta">Mercado Livre</span><h2>Importar anúncios</h2><div class="aviso erro">${esc(e.message)}</div>`; return; }
+    try { lista = await api('/api/admin/ml/anuncios' + (contaSel ? `?conta=${encodeURIComponent(contaSel)}` : '')); }
+    catch (e) { $('#gaveta-conteudo').innerHTML = `<span class="etiqueta">Mercado Livre</span><h2>Importar anúncios</h2>${seletor()}<div class="aviso erro">${esc(e.message)}</div>`; $('#ml-conta')?.addEventListener('change', trocarConta); return; }
     // Anúncios que só mudam de cor (mesmo título, cor no final) viram 1 linha só — importam juntos como 1 produto com variação de cor
     const porGrupo = new Map();
     for (const a of lista) { if (!porGrupo.has(a.grupo)) porGrupo.set(a.grupo, []); porGrupo.get(a.grupo).push(a); }
@@ -972,14 +986,15 @@
         <div style="flex:1;min-width:0"><div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(titulo)}</div>
           <div class="suave" style="font-size:.85rem">${brl(base.preco_cents)} no ML → <strong>${brl(base.preco_site_cents ?? base.preco_cents)} no site</strong> · ${quantidade} em estoque${base.variacoes ? ` · ${base.variacoes} variação(ões)` : ''} · ${base.status === 'active' ? 'ativo' : 'pausado'}${base.vendidos ? ` · ${base.vendidos} vendido(s)` : ''}
           ${cores.length > 1 ? ` · <strong>une ${cores.length} cores em 1 produto:</strong> ${esc(cores.join(', '))}` : ''}
-          ${todoImportado ? ' · <strong>já importado</strong>' : pend.length < g.length ? ` · ${g.length - pend.length} cor(es) já importada(s)` : ''} · <a href="${esc(base.link)}" target="_blank" rel="noopener">ver</a></div></div></label>`;
+          ${todoImportado ? ' · <strong>já importado</strong>' : pend.length < g.length ? ` · ${g.length - pend.length} cor(es) já importada(s)` : ''}${g.some((a) => a.existe_no_site) ? ' · <strong>produto já existe no site — vai só vincular</strong>' : ''} · <a href="${esc(base.link)}" target="_blank" rel="noopener">ver</a></div></div></label>`;
     };
-    $('#gaveta-conteudo').innerHTML = `<span class="etiqueta">Mercado Livre</span><h2>Importar anúncios</h2>
-      ${grupos.length ? `<p class="suave" style="margin-top:0">${lista.length} anúncio(s) encontrado(s) em ${grupos.length} produto(s) (anúncios que só mudam de cor entram juntos, como 1 produto com variação de cor), ${pendentes.length} ainda não importado(s). Vêm título, preço do site (preço do ML com o desconto de importação, arredondado para ,90 — ajuste em Configurações → Mercado Livre), descrição, fotos, estoque, peso e medidas; o produto já fica vinculado ao(s) anúncio(s). Depois você pode editar tudo na ficha do produto.</p>
+    $('#gaveta-conteudo').innerHTML = `<span class="etiqueta">Mercado Livre</span><h2>Importar anúncios</h2>${seletor()}
+      ${grupos.length ? `<p class="suave" style="margin-top:0">${lista.length} anúncio(s) encontrado(s) em ${grupos.length} produto(s) (anúncios que só mudam de cor entram juntos, como 1 produto com variação de cor), ${pendentes.length} ainda não importado(s). Vêm título, preço do site (preço do ML com o desconto de importação, arredondado para ,90 — ajuste em Configurações → Mercado Livre), descrição, fotos, estoque, peso e medidas; o produto já fica vinculado ao(s) anúncio(s). Produtos que já existem no site são só vinculados, sem duplicar. Depois você pode editar tudo na ficha do produto.</p>
         <label style="display:flex;gap:.5rem;align-items:center;margin-bottom:.4rem"><input type="checkbox" id="ml-todos" ${pendentes.length ? 'checked' : 'disabled'}> Selecionar todos os pendentes</label>
         <div id="ml-lista">${grupos.map(linha).join('')}</div>
         <div class="acoes-gaveta" style="margin-top:1rem"><button class="btn" id="ml-importar-ok" ${pendentes.length ? '' : 'disabled'}><span>Importar selecionados</span></button><span class="suave" id="ml-progresso"></span></div>`
         : '<div class="aviso">Nenhum anúncio ativo ou pausado encontrado nesta conta.</div>'}`;
+    $('#ml-conta')?.addEventListener('change', trocarConta);
     const marcados = () => [...document.querySelectorAll('.ml-sel:checked')].map((c) => c.dataset.ids.split(',').filter(Boolean));
     $('#ml-todos')?.addEventListener('change', (e) => document.querySelectorAll('.ml-sel:not(:disabled)').forEach((c) => { c.checked = e.target.checked; }));
     $('#ml-importar-ok')?.addEventListener('click', async () => {
@@ -987,27 +1002,29 @@
       if (!grupos.length) return toast('Marque pelo menos um anúncio.');
       const b = $('#ml-importar-ok'); b.disabled = true;
       const prog = $('#ml-progresso');
-      const resultado = { importados: [], pulados: [], erros: [] };
+      const resultado = { importados: [], vinculados: [], pulados: [], erros: [] };
       // Em lotes de 3 produtos: as fotos são baixadas no servidor e cada um leva alguns segundos.
       // Um grupo (cores do mesmo produto) sempre vai inteiro no mesmo lote, pra não separar a mesclagem.
       for (let i = 0; i < grupos.length; i += 3) {
         prog.textContent = `Importando ${Math.min(i + 3, grupos.length)} de ${grupos.length}…`;
         try {
           const ids = grupos.slice(i, i + 3).flat();
-          const r = await api('/api/admin/ml/importar', { method: 'POST', body: { ids } });
-          resultado.importados.push(...r.importados); resultado.pulados.push(...r.pulados); resultado.erros.push(...r.erros);
+          const r = await api('/api/admin/ml/importar', { method: 'POST', body: { ids, conta: contaSel } });
+          resultado.importados.push(...r.importados); resultado.vinculados.push(...(r.vinculados || [])); resultado.pulados.push(...r.pulados); resultado.erros.push(...r.erros);
         } catch (e) { resultado.erros.push(e.message); }
       }
       prog.textContent = '';
       const semFoto = resultado.importados.filter((x) => !x.fotos).length;
       $('#gaveta-conteudo').innerHTML = `<span class="etiqueta">Mercado Livre</span><h2>Importação concluída</h2>
-        <div class="aviso ok">${resultado.importados.length} produto(s) criado(s)${resultado.pulados.length ? ` · ${resultado.pulados.length} já existia(m)` : ''}${semFoto ? ` · ${semFoto} sem foto (não foi possível baixar)` : ''}.</div>
+        <div class="aviso ok">${resultado.importados.length} produto(s) criado(s)${resultado.vinculados.length ? ` · ${resultado.vinculados.length} vinculado(s) a produto(s) existente(s)` : ''}${resultado.pulados.length ? ` · ${resultado.pulados.length} já existia(m)` : ''}${semFoto ? ` · ${semFoto} sem foto (não foi possível baixar)` : ''}.</div>
         ${resultado.erros.length ? `<div class="aviso erro"><strong>${resultado.erros.length} erro(s):</strong><br>${resultado.erros.map(esc).join('<br>')}</div>` : ''}
-        <ul style="padding-left:1.2rem">${resultado.importados.map((x) => `<li>${esc(x.nome)} <span class="suave">(${x.fotos} foto(s)${x.cores_unidas ? `, ${x.cores_unidas} cores unidas` : ''})</span></li>`).join('')}</ul>
+        <ul style="padding-left:1.2rem">${resultado.importados.map((x) => `<li>${esc(x.nome)} <span class="suave">(${x.fotos} foto(s)${x.cores_unidas ? `, ${x.cores_unidas} cores unidas` : ''})</span></li>`).join('')}${resultado.vinculados.map((x) => `<li>${esc(x.nome)} <span class="suave">(só vinculado — já existia)</span></li>`).join('')}</ul>
         <p class="ajuda">Confira preço, prazo de produção e cores na ficha de cada produto. Anúncios pausados entraram como produtos inativos.</p>
         <div class="acoes-gaveta"><button class="btn" id="ml-ver-produtos"><span>Ver produtos</span></button></div>`;
       $('#ml-ver-produtos').onclick = () => { fecharGaveta(); irPara('produtos'); };
     });
+    };
+    await carregar();
   }
 
   iniciar().catch(() => telaLogin());
