@@ -249,7 +249,14 @@ export async function listarAnuncios() {
   const importados = new Set(db.prepare("SELECT ml_item_id FROM produtos WHERE ml_item_id != ''").all().flatMap((p) => idsDoProduto(p.ml_item_id)));
   const lista = [];
   for (let i = 0; i < unicos.length; i += 20) {
-    const lote = await ml(`/items?ids=${unicos.slice(i, i + 20).join(',')}&attributes=id,title,price,available_quantity,status,permalink,secure_thumbnail,thumbnail,variations,sold_quantity`);
+    // GET /items?ids= foi descontinuado pelo Mercado Livre ("Resource deprecated -
+    // client no longer allowed to consume this resource"). A leitura em lote agora
+    // é POST /items/bulk, com os ids no corpo. A resposta mantém o mesmo formato
+    // [{code, body}] do multi-get antigo, então o resto do laço não muda.
+    const lote = await ml('/items/bulk', {
+      method: 'POST',
+      body: JSON.stringify({ ids: unicos.slice(i, i + 20) }),
+    });
     for (const r of lote) {
       const b = r.body; if (!b || r.code !== 200) continue;
       const { base, cor } = baseSemCor(b.title);
