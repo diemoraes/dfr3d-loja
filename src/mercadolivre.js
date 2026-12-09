@@ -237,9 +237,7 @@ export async function listarAnuncios() {
   const t = await token();
   const ids = [];
   for (const status of ['active', 'paused']) {
-    // A busca por offset foi descontinuada pelo Mercado Livre ("Resource deprecated -
-    // client no longer allowed to consume this resource"). A listagem agora usa
-    // search_type=scan, com scroll_id (expira em 5 min, por isso o laço é sequencial).
+    // Listagem com search_type=scan e scroll_id (expira em 5 min, por isso o laço é sequencial).
     let scrollId;
     for (;;) {
       let caminho = `/users/${t.user_id}/items/search?search_type=scan&status=${status}&limit=100`;
@@ -255,10 +253,16 @@ export async function listarAnuncios() {
   // produto pode estar ligado a mais de um anúncio (cores importadas juntas como 1 produto só)
   const importados = new Set(db.prepare("SELECT ml_item_id FROM produtos WHERE ml_item_id != ''").all().flatMap((p) => idsDoProduto(p.ml_item_id)));
   const lista = [];
-  for (let i = 0; i < unicos.length; i += 20) {
-    const lote = await ml(`/items?ids=${unicos.slice(i, i + 20).join(',')}&attributes=id,title,price,available_quantity,status,permalink,secure_thumbnail,thumbnail,variations,sold_quantity`);
-    for (const r of lote) {
-      const b = r.body; if (!b || r.code !== 200) continue;
+  // O multi-get GET /items?ids= foi descontinuado pelo Mercado Livre ("Resource deprecated -
+  // client no longer allowed to consume this resource"; POST /items/bulk também não existe).
+  // A leitura agora é item por item (GET /items/{id}), em lotes de 5 em paralelo.
+  // Evidência: com o PR #5 a busca por offset funcionou e o erro veio do bulk (405); com o PR #6
+  // a lista carregou uma única vez (14:24) e depois voltou a falhar sempre no multi-get.
+  const buscar = (id) => ml(`/items/${id}?attributes=id,title,price,available_quantity,status,permalink,secure_thumbnail,thumbnail,variations,sold_quantity`).catch(() => null);
+  for (let i = 0; i < unicos.length; i += 5) {
+    const lote = await Promise.all(unicos.slice(i, i + 5).map(buscar));
+    for (const b of lote) {
+      if (!b) continue;
       const { base, cor } = baseSemCor(b.title);
       lista.push({ id: b.id, titulo: b.title, preco_cents: Math.round((b.price || 0) * 100), preco_site_cents: precoSite(Math.round((b.price || 0) * 100)), quantidade: b.available_quantity ?? 0, status: b.status,
         link: b.permalink, miniatura: b.secure_thumbnail || b.thumbnail || '', variacoes: (b.variations || []).length, vendidos: b.sold_quantity || 0,
