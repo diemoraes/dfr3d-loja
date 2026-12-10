@@ -143,7 +143,13 @@ async function ml(caminho, opcoes = {}, contaUserId) {
     signal: AbortSignal.timeout(15000),
   });
   const d = await res.json().catch(() => ({}));
-  if (!res.ok) throw new HttpError(502, `Mercado Livre: ${d.message || d.error || res.status}`);
+  if (!res.ok) {
+    // Guarda o status do ML no erro: quem chama precisa distinguir 403 (anúncio de outra
+    // conta) de 404 (anúncio inexistente) e de outros erros. A mensagem continua a mesma.
+    const erro = new HttpError(502, `Mercado Livre: ${d.message || d.error || res.status}`);
+    erro.mlStatus = res.status;
+    throw erro;
+  }
   return d;
 }
 
@@ -172,11 +178,30 @@ export async function contaML(userId) {
   return contas.find((c) => String(c.id) === String(userId)) || null;
 }
 
+/** Lê um anúncio pelo código. Sem conta pedida, tenta a principal primeiro e, se ela
+ *  devolver 403 (o anúncio é da outra conta conectada), tenta as demais contas antes de
+ *  desistir — o "Verificar" da ficha não pode depender de qual conta é a principal.
+ *  Com conta pedida, o comportamento é o de antes (só ela). O erro final, quando nenhuma
+ *  conta lê o anúncio, é o da principal, para a mensagem não mudar nesses casos. */
 export async function lerAnuncio(itemId, contaUserId) {
-  const it = await ml(`/items/${encodeURIComponent(itemId)}`, {}, contaUserId);
-  const conta = it.seller_id ? lerContas().find((c) => String(c.user_id) === String(it.seller_id)) : null;
-  return { id: it.id, titulo: it.title, quantidade: it.available_quantity, status: it.status, link: it.permalink, tem_variacoes: (it.variations || []).length > 0,
-    vendedor_id: it.seller_id || null, conta: conta ? { id: conta.user_id, apelido: conta.apelido || '' } : null };
+  const ler = async (conta) => {
+    const it = await ml(`/items/${encodeURIComponent(itemId)}`, {}, conta);
+    const dona = it.seller_id ? lerContas().find((c) => String(c.user_id) === String(it.seller_id)) : null;
+    return { id: it.id, titulo: it.title, quantidade: it.available_quantity, status: it.status, link: it.permalink, tem_variacoes: (it.variations || []).length > 0,
+      vendedor_id: it.seller_id || null, conta: dona ? { id: dona.user_id, apelido: dona.apelido || '' } : null };
+  };
+    if (contaUserId !== undefined && contaUserId !== null && contaUserId !== '') return ler(contaUserId);
+  const principal = contaPrincipal();
+  if (!principal) throw new HttpError(400, 'Mercado Livre não conectado.');
+  try { return await ler(principal.user_id); }
+  catch (e) {
+    if (e.mlStatus !== 403) throw e;
+    for (const c of lerContas()) {
+      if (String(c.user_id) === String(principal.user_id)) continue;
+      try { return await ler(c.user_id); } catch (e2) { if (e2.mlStatus !== 403) throw e2; }
+    }
+    throw e;
+  }
 }
 
 /** Um produto pode estar ligado a mais de um anúncio (cores importadas juntas como 1 produto só). */
