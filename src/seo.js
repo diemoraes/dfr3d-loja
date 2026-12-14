@@ -12,6 +12,17 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const jsonLd = (o) => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, '\\u003c')}</script>`;
 const absoluta = (u) => (u.startsWith('http') ? u : config.baseUrl + u);
 
+// Resume um texto para a meta description: corta na última palavra inteira
+// dentro do limite, sem partir palavra no meio.
+const resumir = (texto, limite = 155) => {
+  const t = String(texto ??'').replace(/\s+/g, ' ').trim();
+  if (t.length <= limite) return t;
+  const corte = t.slice(0, limite - 1);
+  const espaco = corte.lastIndexOf(' ');
+  const base = (espaco > 0 ? corte.slice(0, espaco) : corte).replace(/[\s,;:–—-]+$/, '');
+  return `${base}…`;
+};
+
 const cache = new Map();
 function lerPagina(arquivo) {
   if (config.production && cache.has(arquivo)) return cache.get(arquivo);
@@ -61,7 +72,7 @@ export function renderizar(arquivo, pathname) {
       status = 404;
     } else {
       const p = produtoPublico(linha);
-      const descricao = (p.descricao || `${p.nome} impresso em 3D pela ${config.loja.nome}.`).replace(/\s+/g, ' ').slice(0, 155);
+      const descricao = resumir(p.descricao || `${p.nome} impresso em 3D pela ${config.loja.nome}.`);
       const titulo = `${p.nome} | ${config.loja.nome}`;
       const reviews = db.prepare('SELECT nome, nota, comentario, criado_em FROM avaliacoes WHERE produto_id = ? AND aprovada = 1 ORDER BY id DESC LIMIT 5').all(p.id);
       const preco = (p.preco_cents / 100).toFixed(2);
