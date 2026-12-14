@@ -88,6 +88,8 @@ export function aplicarAjustes(novos = salvos) {
     turnstile: { siteKey: v('TURNSTILE_SITE_KEY'), secret: v('TURNSTILE_SECRET') },
     google: { clientId: v('GOOGLE_CLIENT_ID'), clientSecret: v('GOOGLE_CLIENT_SECRET') },
     mercadoLivre: { clientId: v('ML_CLIENT_ID'), clientSecret: v('ML_CLIENT_SECRET') },
+    tiktok: { appKey: v('TIKTOK_APP_KEY'), appSecret: v('TIKTOK_APP_SECRET'), serviceId: v('TIKTOK_SERVICE_ID') },
+    tiktokDescontoImportacaoPct: (() => { const bruto = v('TIKTOK_DESCONTO_IMPORTACAO').trim(); const n = bruto === '' ? 15 : Number(bruto.replace(',', '.')); return Number.isFinite(n) ? Math.min(Math.max(n, 0), 50) : 15; })(),
   });
 }
 aplicarAjustes({});
