@@ -28,6 +28,7 @@ export const TABELAS_MYSQL = [
     personalizacao ${V(100)},
     personalizacao_max INT DEFAULT 20,
     ml_item_id TEXT, -- 1 ou mais códigos MLB separados por vírgula (cores e tamanhos do mesmo produto importados juntos; até 30 códigos)
+    tiktok_item_id TEXT, -- código do produto no TikTok Shop
     promo_pct INT DEFAULT 0,
     promo_ate ${V(20)},
     INDEX idx_produtos_ativo (ativo)
