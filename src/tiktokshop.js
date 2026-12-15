@@ -469,7 +469,9 @@ async function enviarImagem(buf, nomeArquivo) {
   const form = new FormData();
   form.append('data', new Blob([buf], { type: MIME_FOTO[ext] || 'image/jpeg' }), nomeArquivo || 'foto.jpg');
   form.append('use_case', 'MAIN_IMAGE');
-  const d = await ttMultipart('/product/202309/images/upload', form, { shop_cipher: cipher() });
+  // Sem shop_cipher: o upload de imagem é global e a API recusa o parâmetro
+  // ("The 'shop_cipher' query parameter is not required for this request").
+  const d = await ttMultipart('/product/202309/images/upload', form);
   if (!d.uri) throw new Error('upload de imagem sem uri na resposta do TikTok');
   return d.uri;
 }
