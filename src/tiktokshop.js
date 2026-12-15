@@ -609,12 +609,17 @@ export async function publicarProdutos(ids, { lerFoto }) {
       const fotos = lerJson(p.imagens).slice(0, 9);
       if (!fotos.length) throw new Error('produto sem foto — o TikTok exige pelo menos 1 imagem');
       const uris = [];
+      let lidas = 0;
+      let ultimoErroFoto = '';
       for (const nome of fotos) {
         const buf = lerFoto(nome);
         if (!buf) continue;
-        try { uris.push(await enviarImagem(buf, nome)); } catch (e) { console.error(`TikTok publicar ${p.id} foto ${nome}:`, e.message); }
+        lidas += 1;
+        try { uris.push(await enviarImagem(buf, nome)); } catch (e) { ultimoErroFoto = e.message; console.error(`TikTok publicar ${p.id} foto ${nome}:`, e.message); }
       }
-      if (!uris.length) throw new Error('nenhuma foto conseguiu subir para o TikTok');
+      if (!uris.length) throw new Error(lidas
+        ? `nenhuma foto conseguiu subir para o TikTok (${ultimoErroFoto})`
+        : 'nenhuma foto do produto foi encontrada no servidor para enviar ao TikTok');
       const categoryId = await resolverCategoria(p);
       const productAttributes = await atributosDaCategoria(categoryId, p);
       const payload = payloadPublicacao(p, { categoryId, mainImages: uris, warehouseId, productAttributes });
