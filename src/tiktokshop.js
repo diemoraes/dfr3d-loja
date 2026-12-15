@@ -643,7 +643,7 @@ export async function publicarProdutos(ids, { lerFoto }) {
       } catch (e) {
         // Categoria recomendada inválida/não-folha: busca outra na árvore e tenta uma vez.
         if (!/existing category|categoria/i.test(e.message)) throw e;
-        const tentada = await resolverCategoria(p).catch() => '');
+        const tentada = await resolverCategoria(p).catch(() => '');
           const busca = await tt('/product/202309/categories', { query: { shop_cipher: cipher(), locale: 'pt-BR', keyword: String(p.nome || '').trim() }});
         const candidatas = (busca.categories || []).filter((c) => c.is_leaf && String(c.id) !== String(tentada));
         const folha = candidatas.find((c) => (c.permission_statuses || []).includes('AVAILABLE')) || candidatas[0];
