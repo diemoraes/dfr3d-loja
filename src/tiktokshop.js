@@ -536,7 +536,8 @@ export function preencherAtributos(atributos, p) {
   const preenchidos = [];
   const faltando = [];
   for (const a of atributos || []) {
-    if (!a.is_required) continue;
+    // ANATEL pode vir como não obrigatório na lista e ser exigido só na criação.
+    if (!a.is_required && !/anatel/i.test(a.name || '')) continue;
     const nome = normalizar(a.name || '');
     const valores = a.values || [];
     const achaValor = (padrao) => valores.find((v) => padrao.test(normalizar(v.name || '')));
@@ -550,7 +551,14 @@ export function preencherAtributos(atributos, p) {
     if (valor) preenchidos.push({ id: String(a.id), values: [valor.id ? { id: String(valor.id) } : { name: valor.name }] });
     else faltando.push(a.name || String(a.id));
   }
+  // Se o atributo ANATEL nem veio na lista da categoria, envia o 102427 com
+  // "Não" mesmo assim: a criação exige em categorias de eletrônicos e os
+  // suportes impressos em 3D não têm eletrônica (sem homologação).
+  if (!preenchidos.some((x) => x.id === '102427') && !(atributos || []).some((a) => String(a.id) === '102427')) {
+    preenchidos.push({ id: '102427', values: [{ name: 'Não' }]});
+  }
   return { product_attributes: preenchidos, faltando };
+  
 }
 
 async function atributosDaCategoria(categoryId, p) {
@@ -635,10 +643,11 @@ export async function publicarProdutos(ids, { lerFoto }) {
       } catch (e) {
         // Categoria recomendada inválida/não-folha: busca outra na árvore e tenta uma vez.
         if (!/existing category|categoria/i.test(e.message)) throw e;
-        const termo = String(p.categoria || p.nome || '').trim();
-        const busca = await tt('/product/202309/categories', { query: { shop_cipher: cipher(), locale: 'pt-BR', keyword: termo }});
-        const folha = (busca.categories || []).find((c) => c.is_leaf && (c.permission_statuses || []).includes('AVAILABLE'))
-          || (busca.categories || []).find((c) => c.is_leaf);
+        const tentada = await resolverCategoria(p).catch(() => '');
+          const busca = await tt('/product/202309/categories', { query: { shop_cipher: cipher(), locale: 'pt-BR', keyword: String(p.nome || '').trim() }});
+        const candidatas = (busca.categories || []).filter((c) => c.is_leaf && String(c.id) !== String(tentada));
+        const folha = candidatas.find((c) => (c.permission_statuses || []).includes('AVAILABLE')) || candidatas[0];
+        
         if (!folha?.id) throw e;
         d = await criar(String(folha.id));
       }
