@@ -551,12 +551,6 @@ export function preencherAtributos(atributos, p) {
     if (valor) preenchidos.push({ id: String(a.id), values: [valor.id ? { id: String(valor.id) } : { name: valor.name }] });
     else faltando.push(a.name || String(a.id));
   }
-  // Se o atributo ANATEL nem veio na lista da categoria, envia o 102427 com
-  // "Não" mesmo assim: a criação exige em categorias de eletrônicos e os
-  // suportes impressos em 3D não têm eletrônica (sem homologação).
-  if (!preenchidos.some((x) => x.id === '102427') && !(atributos || []).some((a) => String(a.id) === '102427')) {
-    preenchidos.push({ id: '102427', values: [{ name: 'Não' }]});
-  }
   return { product_attributes: preenchidos, faltando };
   
 }
@@ -638,19 +632,26 @@ export async function publicarProdutos(ids, { lerFoto }) {
         return tt('/product/202309/products', { metodo: 'POST', query: { shop_cipher: cipher()}, corpo: payload});
       };
       let d;
+      const tentadas = new Set();
+      const tentar = async (categoryId) => { tentadas.add(String(categoryId)); return criar(categoryId) };
       try {
-        d = await criar(await resolverCategoria(p));
+        d = await tentar(await resolverCategoria(p));
       } catch (e) {
-        // Categoria recomendada inválida/não-folha: busca outra na árvore e tenta uma vez.
-        if (!/existing category|categoria/i.test(e.message)) throw e;
-        const tentada = await resolverCategoria(p).catch(() => '');
-          const busca = await tt('/product/202309/categories', { query: { shop_cipher: cipher(), locale: 'pt-BR', keyword: String(p.nome || '').trim() }});
-        const candidatas = (busca.categories || []).filter((c) => c.is_leaf && String(c.id) !== String(tentada));
-        const folha = candidatas.find((c) => (c.permission_statuses || []).includes('AVAILABLE')) || candidatas[0];
-        
-        if (!folha?.id) throw e;
-        d = await criar(String(folha.id));
+        // Categoria recomendada exige ANATEL (eletrônicos) ou é inválida: os
+        // suportes impressos em 3D vão para categorias de acessório/organizador,
+        // que não pedem homologação (ex.: "Suportes para celular" publicou hoje).
+        if (!/anatel|existing category|categoria/i.test(e.message)) throw e;
+        let ultimoErro = e;
+        for (const termo of ['suporte', 'organizador', 'acessórios']) {
+          const busca = await tt('/product/202309/categories', { query: { shop_cipher: cipher(), locale: 'pt-BR', keyword: termo }}).catch(() => ({}));
+          const candidatas = (busca.categories || []).filter((c) => c.is_leaf && !tentadas.has(String(c.id)));
+          const folha = candidatas.find((c) => (c.permission_statuses || []).includes('AVAILABLE')) || candidatas[0];
+          if (!folha?.id) continue;
+          try { d = await tentar(String(folha.id)); ultimoErro = null; break; } catch (e2) { ultimoErro = e2; }
+        }
+        if (ultimoErro) throw ultimoErro;
       }
+      
       const novoId = String(d.product_id || d.id || '');
       if (!/^\d+$/.test(novoId)) throw new Error('o TikTok não devolveu o código do produto criado');
       db.prepare('UPDATE produtos SET tiktok_item_id = ? WHERE id = ?').run(novoId, p.id);
