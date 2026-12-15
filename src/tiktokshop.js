@@ -8,11 +8,9 @@
 import crypto from 'node:crypto';
 import { config } from './config.js';
 import { db, lerAjuste, salvarAjuste, lerJson } from './db.js';
-import { normalizar } from './catalogo.js';
 import { HttpError } from './http.js';
 import { normalizar } from './catalogo.js';
 import { categoriaDaLoja, baseSemCor } from './mercadolivre.js';
-
 
 const API = 'https://open-api.tiktokglobalshop.com';
 const AUTH = 'https://auth.tiktok-shops.com';
