@@ -120,6 +120,9 @@ export const SECOES = [
           { chave: 'TIKTOK_APP_SECRET', rotulo: 'App Secret', tipo: 'segredo' },
           { chave: 'TIKTOK_SERVICE_ID', rotulo: 'Service ID', tipo: 'texto', ajuda: 'Usado no link de autorização da loja.' },
           { chave: 'TIKTOK_DESCONTO_IMPORTACAO', rotulo: 'Desconto na importação (%)', tipo: 'numero', padrao: '15', min: 0, max: 50, ajuda: 'Desconto aplicado ao preço do TikTok ao importar para a loja (no site não há comissão do TikTok Shop). O preço final é arredondado para valor comercial terminado em ,90. Vazio = 15%.' },
+      { chave: 'TIKTOK_ACRESCIMO_PUBLICACAO', rotulo: 'Acréscimo na publicação (%)', tipo: 'numero', padrao: '18', min: 0, max: 200, ajuda: 'Acréscimo sobre o preço do site ao publicar/sincronizar no TikTok Shop (compensa a comissão de lá; é o inverso aproximado do desconto de importação). O preço final é arredondado para valor comercial terminado em ,90. Vazio = 18%.' },
+      { chave: 'TIKTOK_ESTOQUE_PUBLICACAO', rotulo: 'Estoque publicado no TikTok', tipo: 'numero', padrao: '5', min: 0, max: 999, ajuda: 'Quantidade fixa enviada ao TikTok ao publicar e renovada a cada sincronização (o site é sob demanda, sem estoque numérico). Vazio = 5.' },
+      { chave: 'TIKTOK_CATEGORIAS_MAPA', rotulo: 'Categorias do TikTok (de-para, opcional)', tipo: 'texto', ajuda: 'JSON ligando a categoria do site ao código da categoria folha do TikTok, ex.: {"Geek e Games":"123456789","Decoração":"987654321"}. Vazio = usa a categoria recomendada pelo TikTok a partir do título/descrição.' },
         ],
   },
   {
