@@ -1,5 +1,6 @@
 // Rotas do painel administrativo (/admin)
 import path from 'node:path';
+import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { db, ehMysql, dataHoraLocal, gerarCodigo, produtoPublico, registrarHistorico, atualizarStatusPedido, lerJson, lerAjuste, salvarAjuste, STATUS_PEDIDO, STATUS_ENCOMENDA } from '../db.js';
@@ -387,7 +388,7 @@ export function rotasAdmin(r) {
       telegram: Boolean(config.telegram.token), whatsapp_callmebot: Boolean(config.callmebot.apikey),
       analytics: { ga: Boolean(config.analytics.ga), pixel: Boolean(config.analytics.metaPixel) },
       ml: { configurado: ML.mlConfigurado(), conectado: ML.mlConectado(), conta, contas, desconto_importacao: config.mlDescontoImportacaoPct, webhook: `${config.baseUrl}/api/webhooks/mercadolivre`, redirect: `${config.baseUrl}/api/admin/ml/callback` },
-      tiktok: { configurado: TT.ttConfigurado(), conectado: TT.ttConectado(), situacao: TT.situacao(), desconto_importacao: config.tiktokDescontoImportacaoPct, redirect: `${config.baseUrl}/api/admin/tiktok/callback` },
+      tiktok: { configurado: TT.ttConfigurado(), conectado: TT.ttConectado(), situacao: TT.situacao(), desconto_importacao: config.tiktokDescontoImportacaoPct, acrescimo_publicacao: config.tiktokAcrescimoPublicacaoPct, estoque_publicacao: config.tiktokEstoquePublicacao, redirect: `${config.baseUrl}/api/admin/tiktok/callback` },
       backups: listarBackups(), ultimo_backup: lerAjuste('ultimo_backup'),
       expira_horas: config.pedidoExpiraHoras, banco: ehMysql ? 'MySQL' : 'SQLite (arquivo)',
       google: Boolean(config.google.clientId && config.google.clientSecret), google_redirect: `${config.baseUrl}/api/conta/google/callback`,
@@ -523,5 +524,31 @@ export function rotasAdmin(r) {
     };
     const r = await TT.importarProdutos(ids, { salvarFoto: salvarImagemBuffer, inserirProduto });
     sendJson(res, 200, r);
+  });
+  // Publicação de produtos da loja no TikTok Shop (Fase 2)
+  r.get('/api/admin/tiktok/publicaveis', (req, res) => {
+    exigirAdmin(req);
+    exigir(TT.ttConectado(), 'TikTok Shop não conectado. Conecte a loja em Integrações.');
+    sendJson(res, 200, TT.listarPublicaveis());
+  });
+  r.post('/api/admin/tiktok/publicar', async (req, res) => {
+    exigirAdmin(req);
+    exigir(TT.ttConectado(), 'TikTok Shop não conectado. Conecte a loja em Integrações.');
+    const b = await readJson(req);
+    const ids = (Array.isArray(b.ids) ? b.ids : []).map((x) => Number(x)).filter((x) => Number.isInteger(x) && x > 0).slice(0, 200);
+    exigir(ids.length, 'Escolha pelo menos um produto.');
+    const lerFoto = (nome) => {
+      try { return fs.readFileSync(path.join(config.uploadsDir, path.basename(nome))); } catch { return null; }
+    };
+    sendJson(res, 200, await TT.publicarProdutos(ids, { lerFoto }));
+  });
+  // Sincronização manual (preço/estoque/status) dos produtos já vinculados
+  r.post('/api/admin/tiktok/sincronizar', async (req, res) => {
+    exigirAdmin(req);
+    exigir(TT.ttConectado(), 'TikTok Shop não conectado. Conecte a loja em Integrações.');
+    const b = await readJson(req);
+    const ids = (Array.isArray(b.ids) ? b.ids : []).map((x) => Number(x)).filter((x) => Number.isInteger(x) && x > 0).slice(0, 200);
+    exigir(ids.length, 'Escolha pelo menos um produto.');
+    sendJson(res, 200, await TT.sincronizarProdutos(ids));
   });
 }
