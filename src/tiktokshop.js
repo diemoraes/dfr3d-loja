@@ -541,6 +541,8 @@ export function preencherAtributos(atributos, p) {
     const valores = a.values || [];
     const achaValor = (padrao) => valores.find((v) => padrao.test(normalizar(v.name || '')));
     let valor = null;
+    // Suportes impressos em 3D não têm eletrônica: homologação ANATEL não é exigida.
+    if (/anatel/.test(nome) && /exigid|required|necess/.test(nome)) valor = achaValor(/^(nao|no|false|n)$/) || achaValor(/nao|no|false/) || (valores.length ? null : { name: 'Não'});
     if (/material/.test(nome)) valor = achaValor(/pla|petg|plastico|plastic/) || (valores.length ? null : { name: 'PLA' });
     else if (/origem|origin|pais|country|fabricacao/.test(nome)) valor = achaValor(/brasil|brazil/) || (valores.length ? null : { name: 'Brasil' });
     else if (/marca|brand|fabricante|manufacturer/.test(nome)) valor = achaValor(/sem marca|no brand|outros|other|dfr/) || (valores.length ? null : { name: 'DFR 3D' });
@@ -622,10 +624,24 @@ export async function publicarProdutos(ids, { lerFoto }) {
       if (!uris.length) throw new Error(lidas
         ? `nenhuma foto conseguiu subir para o TikTok (${ultimoErroFoto})`
         : 'nenhuma foto do produto foi encontrada no servidor para enviar ao TikTok');
-      const categoryId = await resolverCategoria(p);
-      const productAttributes = await atributosDaCategoria(categoryId, p);
-      const payload = payloadPublicacao(p, { categoryId, mainImages: uris, warehouseId, productAttributes });
-      const d = await tt('/product/202309/products', { metodo: 'POST', query: { shop_cipher: cipher() }, corpo: payload });
+      const criar = async (categoryId) => {
+        const productAttributes = await atributosDaCategoria(categoryId, p);
+        const payload = payloadPublicacao(p, { categoryId, mainImages: uris, warehouseId, productAttributes});
+        return tt('/product/202309/products', { metodo: 'POST', query: { shop_cipher: cipher()}, corpo: payload});
+      };
+      let d;
+      try {
+        d = await criar(await resolverCategoria(p));
+      } catch (e) {
+        // Categoria recomendada inválida/não-folha: busca outra na árvore e tenta uma vez.
+        if (!/existing category|categoria/i.test(e.message)) throw e;
+        const termo = String(p.categoria || p.nome || '').trim();
+        const busca = await tt('/product/202309/categories', { query: { shop_cipher: cipher(), locale: 'pt-BR', keyword: termo }});
+        const folha = (busca.categories || []).find((c) => c.is_leaf && (c.permission_statuses || []).includes('AVAILABLE'))
+          || (busca.categories || []).find((c) => c.is_leaf);
+        if (!folha?.id) throw e;
+        d = await criar(String(folha.id));
+      }
       const novoId = String(d.product_id || d.id || '');
       if (!/^\d+$/.test(novoId)) throw new Error('o TikTok não devolveu o código do produto criado');
       db.prepare('UPDATE produtos SET tiktok_item_id = ? WHERE id = ?').run(novoId, p.id);
