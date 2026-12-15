@@ -90,6 +90,13 @@ export function aplicarAjustes(novos = salvos) {
     mercadoLivre: { clientId: v('ML_CLIENT_ID'), clientSecret: v('ML_CLIENT_SECRET') },
     tiktok: { appKey: v('TIKTOK_APP_KEY'), appSecret: v('TIKTOK_APP_SECRET'), serviceId: v('TIKTOK_SERVICE_ID') },
     tiktokDescontoImportacaoPct: (() => { const bruto = v('TIKTOK_DESCONTO_IMPORTACAO').trim(); const n = bruto === '' ? 15 : Number(bruto.replace(',', '.')); return Number.isFinite(n) ? Math.min(Math.max(n, 0), 50) : 15; })(),
+    // Fase 2 (publicação site → TikTok): acréscimo sobre o preço do site (inverso aproximado
+    // do desconto de importação: 100/85 ≈ +17,6%) e estoque fixo publicado (site é sob demanda).
+    tiktokAcrescimoPublicacaoPct: (() => { const bruto = v('TIKTOK_ACRESCIMO_PUBLICACAO').trim(); const n = bruto === '' ? 18 : Number(bruto.replace(',', '.')); return Number.isFinite(n) ? Math.min(Math.max(n, 0), 200) : 18; })(),
+    tiktokEstoquePublicacao: (() => { const bruto = v('TIKTOK_ESTOQUE_PUBLICACAO').trim(); const n = bruto === '' ? 5 : Math.floor(Number(bruto)); return Number.isFinite(n) ? Math.min(Math.max(n, 0), 999) : 5; })(),
+    // De-para opcional categoria do site → category_id do TikTok, em JSON:
+    // {"Geek e Games":"123456789","Decoração":"987654321"} (vazio = recomendação do TikTok)
+    tiktokCategoriasMapa: v('TIKTOK_CATEGORIAS_MAPA'),
   });
 }
 aplicarAjustes({});
