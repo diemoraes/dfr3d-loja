@@ -486,14 +486,14 @@
         $('#tiktok-info').innerHTML = `✔ ${esc(a.titulo)} · ${brl(a.preco_cents)} no TikTok · ${a.quantidade} em estoque · ${esc(a.status)}${a.variacoes > 1 ? ` · ${a.variacoes} variação(ões)` : ''}`; }
       catch (err) { $('#tiktok-info').textContent = '✖ ' + err.message; }
     };
-    const acaoTikTok = async (botao, rota, confirmacao, suceso) => {
+    const acaoTikTok = async (botao, rota, confirmacao, sucesso) => {
       if (confirmacao && !confirm(confirmacao)) return;
       botao.disabled = true;
       $('#tiktok-info').textContent = 'Consultando o TikTok Shop…';
       try {
         const r = await api(rota, { method: 'POST', body: { ids: [p.id] } });
         if (r.erros?.length) $('#tiktok-info').textContent = '✖ ' + r.erros.join(' · ');
-        else { $('#tiktok-info').innerHTML = suceso(r); toast('TikTok Shop atualizado.'); }
+        else { $('#tiktok-info').innerHTML = sucesso(r); toast('TikTok Shop atualizado.'); }
       } catch (err) { $('#tiktok-info').textContent = '✖ ' + err.message; }
       botao.disabled = false;
     };
