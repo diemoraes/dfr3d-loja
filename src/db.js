@@ -224,6 +224,7 @@ adicionarColuna('produtos', 'variacao_rotulo', "TEXT DEFAULT 'Tamanho'");
 adicionarColuna('produtos', 'personalizacao', "TEXT DEFAULT ''");       // rótulo, ex.: "Nome no chaveiro"
 adicionarColuna('produtos', 'personalizacao_max', 'INTEGER DEFAULT 20');
 adicionarColuna('produtos', 'ml_item_id', "TEXT DEFAULT ''");
+adicionarColuna('produtos', 'tiktok_item_id', "TEXT DEFAULT ''");       // código do produto no TikTok Shop
 adicionarColuna('produtos', 'promo_pct', 'INTEGER DEFAULT 0');           // % de desconto da promoção
 adicionarColuna('produtos', 'promo_ate', "TEXT DEFAULT ''");             // AAAA-MM-DD (vazio = sem prazo)
 adicionarColuna('pedidos', 'desconto_cents', 'INTEGER DEFAULT 0');
@@ -247,6 +248,12 @@ if (ehMysql) {
     "SELECT CHARACTER_MAXIMUM_LENGTH len FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'produtos' AND COLUMN_NAME = 'ml_item_id'"
   ).get();
   if (col && col.len !== null && col.len < 1000) db.exec("ALTER TABLE produtos MODIFY ml_item_id TEXT NOT NULL");
+  // Coluna nova da integração com o TikTok Shop: no MySQL a tabela já existe em produção,
+  // então a coluna entra por migração idempotente (o esquema-mysql.js cobre instalações novas).
+  const colTikTok = db.prepare(
+    "SELECT COUNT(*) n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'produtos' AND COLUMN_NAME = 'tiktok_item_id'"
+  ).get();
+  if (!colTikTok.n) db.exec("ALTER TABLE produtos ADD COLUMN tiktok_item_id TEXT");  
 }
 
 // ---------- Primeira vez no MySQL: copia os dados do SQLite antigo (se existir) ----------

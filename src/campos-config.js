@@ -112,8 +112,19 @@ export const SECOES = [
     ],
   },
   {
+      id: 'tiktok', titulo: 'TikTok Shop', icone: '🎵',
+        link: 'https://partner.tiktokshop.com',
+        descricao: 'App personalizado no Partner Center (App & Service → seu app). Na configuração do app, a URL de redirecionamento (Redirect URL) precisa ser {BASE_URL}/api/admin/tiktok/callback. Depois de salvar as chaves, conecte a loja em Integrações.',
+        campos: [
+          { chave: 'TIKTOK_APP_KEY', rotulo: 'App Key', tipo: 'texto' },
+          { chave: 'TIKTOK_APP_SECRET', rotulo: 'App Secret', tipo: 'segredo' },
+          { chave: 'TIKTOK_SERVICE_ID', rotulo: 'Service ID', tipo: 'texto', ajuda: 'Usado no link de autorização da loja.' },
+          { chave: 'TIKTOK_DESCONTO_IMPORTACAO', rotulo: 'Desconto na importação (%)', tipo: 'numero', padrao: '15', min: 0, max: 50, ajuda: 'Desconto aplicado ao preço do TikTok ao importar para a loja (no site não há comissão do TikTok Shop). O preço final é arredondado para valor comercial terminado em ,90. Vazio = 15%.' },
+        ],
+  },
+  {
     id: 'backup', titulo: 'Backup', icone: '💾',
-    campos: [
+        campos: [
       { chave: 'BACKUP_MANTER_DIAS', rotulo: 'Guardar backups por (dias)', tipo: 'numero', padrao: '14', min: 1, max: 365 },
       { chave: 'BACKUP_POR_EMAIL', rotulo: 'Enviar backup diário por e-mail', tipo: 'sim_nao', padrao: 'false' },
     ],

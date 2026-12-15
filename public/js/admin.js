@@ -405,7 +405,7 @@
 
   function editarProduto(p) {
     const novo = !p;
-    p = p || { variacoes: [], variacao_rotulo: 'Tamanho', personalizacao: '', personalizacao_max: 20, ml_item_id: '', nome: '', descricao: '', categoria: '', preco_cents: null, estoque: null, sob_demanda: true, prazo_dias: 3, cores_texto: '', peso_g: 200, largura_cm: 15, altura_cm: 10, comprimento_cm: 15, ativo: true, destaque: false, imagens: [], arquivos_imagens: [] };
+    p = p || { variacoes: [], variacao_rotulo: 'Tamanho', personalizacao: '', personalizacao_max: 20, ml_item_id: '', tiktok_item_id: '', nome: '', descricao: '', categoria: '', preco_cents: null, estoque: null, sob_demanda: true, prazo_dias: 3, cores_texto: '', peso_g: 200, largura_cm: 15, altura_cm: 10, comprimento_cm: 15, ativo: true, destaque: false, imagens: [], arquivos_imagens: [] };
     abrirGaveta(`
       <span class="etiqueta">${novo ? 'Novo produto' : 'Editar produto'}</span><h2>${esc(p.nome || 'Novo produto')}</h2>
       ${novo ? '' : `<label>Fotos <span class="suave">(a primeira é a capa · clique na ★ para trocar)</span></label>
@@ -451,6 +451,9 @@
         <div class="campo"><label for="p-ml">Anúncio no Mercado Livre <span class="suave">(opcional — sincroniza o estoque)</span></label>
           <div class="copiar"><input id="p-ml" value="${esc(p.ml_item_id)}" placeholder="MLB1234567890, MLB0987654321"><button type="button" class="btn pequeno contorno" id="ver-ml"><span>Verificar</span></button></div>
           <div class="ajuda" id="ml-info">Só sincroniza produtos com estoque controlado (não "sob demanda"). Um código por cor, separados por vírgula. Códigos de qualquer conta conectada; ao salvar, códigos novos são atribuídos à conta principal.</div></div>
+        <div class="campo"><label for="p-tiktok">Produto no TikTok Shop <span class="suave">(opcional — vínculo para a sincronização)</span></label>
+          <div class="copiar"><input id="p-tiktok" value="${esc(p.tiktok_item_id || '')}" placeholder="Ex.: 1729384756102938475"><button type="button" class="btn pequeno contorno" id="ver-tiktok"><span>Verificar</span></button></div>
+          <div class="ajuda" id="tiktok-info">Código numérico do produto no TikTok Shop. Produtos importados do TikTok já vêm vinculados.</div></div>
         <div style="display:flex;gap:1.5rem;flex-wrap:wrap;margin:.5rem 0 1rem">
           <label class="toggle"><input type="checkbox" id="p-ativo" ${p.ativo ? 'checked' : ''}> À venda na loja</label>
           <label class="toggle"><input type="checkbox" id="p-dest" ${p.destaque ? 'checked' : ''}> Destaque na página inicial</label>
@@ -473,6 +476,13 @@
   }
   $('#ml-info').innerHTML = linhas.join('<br>');
     };
+    $('#ver-tiktok').onclick = async () => {
+      const id = $('#p-tiktok').value.trim(); if (!id) return;
+      $('#tiktok-info').textContent = 'Consultando…';
+      try { const a = await api('/api/admin/tiktok/produto/' + encodeURIComponent(id));
+        $('#tiktok-info').innerHTML = `✔ ${esc(a.titulo)} · ${brl(a.preco_cents)} no TikTok · ${a.quantidade} em estoque · ${esc(a.status)}${a.variacoes > 1 ? ` · ${a.variacoes} variação(ões)` : ''}`; }
+      catch (err) { $('#tiktok-info').textContent = '✖ ' + err.message; }
+    };
     $('#p-sob').onchange = (e) => { $('#p-estoque').disabled = e.target.checked; if (!e.target.checked && !$('#p-estoque').value) $('#p-estoque').value = 1; };
     $('#form-produto').onsubmit = async (ev) => {
       ev.preventDefault();
@@ -482,7 +492,7 @@
         peso_g: $('#p-peso').value, largura_cm: $('#p-larg').value, altura_cm: $('#p-alt').value, comprimento_cm: $('#p-comp').value,
         ativo: $('#p-ativo').checked, destaque: $('#p-dest').checked,
         promo_pct: $('#p-promo').value, promo_ate: $('#p-promo-ate').value,
-        variacao_rotulo: $('#p-var-rot').value, personalizacao: $('#p-pers').value, personalizacao_max: $('#p-pers-max').value, ml_item_id: $('#p-ml').value,
+        variacao_rotulo: $('#p-var-rot').value, personalizacao: $('#p-pers').value, personalizacao_max: $('#p-pers-max').value, ml_item_id: $('#p-ml').value, tiktok_item_id: $('#p-tiktok').value,
         variacoes: [...document.querySelectorAll('#variacoes .var')].map((l) => ({ nome: l.querySelector('[name=vn]').value, preco: l.querySelector('[name=vp]').value })).filter((v) => v.nome.trim()),
       };
       try {
@@ -916,6 +926,7 @@
     c.innerHTML = `<div class="cabecalho"><h1>Integrações</h1><button class="btn pequeno" id="ir-config"><span>⚙️ Abrir Configurações</span></button></div>
       <p class="ajuda" style="margin-top:-.8rem">Aqui você vê o que está funcionando. Para preencher chaves e dados, use <b>Configurações</b>.</p>
       ${avisoHash.get('ml') === 'ok' ? '<div class="aviso ok">Mercado Livre conectado!</div>' : avisoHash.get('ml') === 'erro' ? '<div class="aviso erro">Não foi possível conectar o Mercado Livre. Tente de novo.</div>' : ''}
+      ${avisoHash.get('tiktok') === 'ok' ? '<div class="aviso ok">TikTok Shop conectado!</div>' : avisoHash.get('tiktok') === 'erro' ? '<div class="aviso erro">Não foi possível conectar o TikTok Shop. Confira as chaves e a URL de redirecionamento do app, e tente de novo.</div>' : ''}
       <div class="caixa"><h3>Situação</h3>
         ${item(true, 'Identificação da loja', `${esc(i.loja.nome)} · ${esc(i.loja.cidade)} (altere em LOJA_NOME / LOJA_CIDADE)`)}
         ${item(i.mercado_pago, 'Mercado Pago', i.mercado_pago ? `Ativo · desconto no Pix: ${i.pix_desconto}% · webhook ${i.webhook_mp ? 'com assinatura ✔' : 'sem assinatura (preencha MP_WEBHOOK_SECRET)'}` : 'Preencha MP_ACCESS_TOKEN.')}
@@ -943,6 +954,17 @@
           : '<a class="btn pequeno" href="/api/admin/ml/conectar"><span>Conectar conta do Mercado Livre</span></a>'}
       </div>
 
+      <div class="caixa"><h3>TikTok Shop — importar produtos</h3>
+        ${!i.tiktok.configurado ? `<p class="suave">1. No <a href="https://partner.tiktokshop.com" target="_blank">Partner Center</a>, abra seu app (App &amp; Service)<br>2. Na configuração do app, a URL de redirecionamento (Redirect URL) precisa ser: <code>${esc(i.tiktok.redirect)}</code><br>3. Preencha App Key, App Secret e Service ID em ⚙️ Configurações → TikTok Shop (vale na hora).<br>4. Volte aqui e conecte a loja.</p>`
+          : i.tiktok.conectado ? `<p>Importe os produtos do TikTok Shop como produtos da loja (já ficam vinculados pelo código, sob demanda, com o desconto de importação) ou vincule um produto existente na ficha dele. Produtos que já existem no site são só vinculados, sem duplicar.</p>
+            <div style="display:flex;gap:.6rem;align-items:center;padding:.5rem 0;border-bottom:1px solid var(--linha)">
+              <span style="font-size:1.1rem">🎵</span>
+              <div style="flex:1;min-width:0"><strong>${esc(i.tiktok.situacao?.loja?.nome || i.tiktok.situacao?.vendedor || 'Loja conectada')}</strong><div class="suave" style="font-size:.85rem">${i.tiktok.situacao?.loja ? `ID ${esc(i.tiktok.situacao.loja.id)} · ${esc(i.tiktok.situacao.loja.regiao)} · ` : ''}token válido até ${i.tiktok.situacao?.expira ? new Date(i.tiktok.situacao.expira).toLocaleString('pt-BR') : '—'} (renova sozinho)</div></div>
+              <button type="button" class="link-btn" id="tiktok-sair">desconectar</button>
+            </div>
+            <div class="acoes-gaveta"><button class="btn pequeno" id="tiktok-importar"><span>📥 Importar produtos</span></button><a class="btn pequeno contorno" href="/api/admin/tiktok/conectar"><span>Reconectar loja</span></a></div>`
+          : '<a class="btn pequeno" href="/api/admin/tiktok/conectar"><span>Conectar loja do TikTok Shop</span></a>'}
+      </div>
       <div class="caixa"><h3>Backup</h3>
         <p class="suave" style="margin-top:0">Cópia automática do banco de dados todo dia (guarda ${esc(String(i.backups.length))} arquivo(s)). Último: ${i.ultimo_backup ? new Date(i.ultimo_backup).toLocaleString('pt-BR') : 'ainda não feito'}. Baixe de vez em quando para o seu computador.</p>
         ${i.backups.slice(0, 7).map((b) => `<div><a href="/api/admin/backup/${encodeURIComponent(b.arquivo)}">${esc(b.arquivo)}</a> <span class="suave">(${kb(b.tamanho)})</span></div>`).join('')}
@@ -955,6 +977,8 @@
     document.querySelectorAll('[data-ml-sair]').forEach((b) => b.addEventListener('click', async () => { if (confirm('Desconectar esta conta do Mercado Livre? Os produtos vinculados a ela deixam de sincronizar o estoque.')) { await api('/api/admin/ml/desconectar', { method: 'POST', body: { user_id: b.dataset.mlSair } }); integracoes(); } }));
     document.querySelectorAll('[data-ml-principal]').forEach((b) => b.addEventListener('click', async () => { await api('/api/admin/ml/principal', { method: 'POST', body: { user_id: b.dataset.mlPrincipal } }); integracoes(); }));
     $('#ml-importar')?.addEventListener('click', importarDoML);
+    $('#tiktok-importar')?.addEventListener('click', importarDoTikTok);
+    $('#tiktok-sair')?.addEventListener('click', async () => { if (confirm('Desconectar a loja do TikTok Shop? Os vínculos dos produtos ficam guardados.')) { await api('/api/admin/tiktok/desconectar', { method: 'POST' }); integracoes(); } });
   }
 
   // Importação de anúncios do Mercado Livre → produtos (com seletor de conta)
@@ -1025,6 +1049,52 @@
     });
     };
     await carregar();
+  }
+
+  // Importação de produtos do TikTok Shop → produtos da loja
+  async function importarDoTikTok() {
+    abrirGaveta('<span class="etiqueta">TikTok Shop</span><h2>Importar produtos</h2><p class="carregando">Buscando seus produtos no TikTok Shop…</p>');
+    let lista;
+    try { lista = await api('/api/admin/tiktok/produtos'); }
+    catch (e) { $('#gaveta-conteudo').innerHTML = `<span class="etiqueta">TikTok Shop</span><h2>Importar produtos</h2><div class="aviso erro">${esc(e.message)}</div>`; return; }
+    const pendentes = lista.filter((a) => !a.importado);
+    const linha = (a) => `<label style="display:flex;gap:.8rem;align-items:center;padding:.6rem 0;border-bottom:1px solid var(--linha);${a.importado ? 'opacity:.55' : 'cursor:pointer'}">
+        <input type="checkbox" class="tt-sel" data-id="${esc(a.id)}" ${a.importado ? 'disabled' : 'checked'}>
+        ${a.miniatura ? `<img src="${esc(a.miniatura)}" alt="" style="width:48px;height:48px;object-fit:cover;border-radius:8px;background:#222">` : '<div class="placeholder" style="width:48px;height:48px">3D</div>'}
+        <div style="flex:1;min-width:0"><div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.titulo)}</div>
+          <div class="suave" style="font-size:.85rem">${brl(a.preco_cents)} no TikTok → <strong>${brl(a.preco_site_cents ?? a.preco_cents)} no site</strong> · ${a.quantidade} em estoque${a.variacoes > 1 ? ` · ${a.variacoes} variação(ões)` : ''} · ${esc(a.status)}
+          ${a.importado ? ' · <strong>já importado</strong>' : a.existe_no_site ? ' · <strong>produto já existe no site — vai só vincular</strong>' : ''}</div></div></label>`;
+    $('#gaveta-conteudo').innerHTML = `<span class="etiqueta">TikTok Shop</span><h2>Importar produtos</h2>
+      ${lista.length ? `<p class="suave" style="margin-top:0">${lista.length} produto(s) encontrado(s), ${pendentes.length} ainda não importado(s). Vêm título (sem hashtags), preço do site (preço do TikTok com o desconto de importação, arredondado para ,90 — ajuste em Configurações → TikTok Shop), descrição, fotos, cores e medidas do pacote; o produto entra sob demanda, com prazo de 2 dias e já vinculado ao código do TikTok. Produtos que já existem no site são só vinculados, sem duplicar. Depois você pode editar tudo na ficha do produto.</p>
+        <label style="display:flex;gap:.5rem;align-items:center;margin-bottom:.4rem"><input type="checkbox" id="tt-todos" ${pendentes.length ? 'checked' : 'disabled'}> Selecionar todos os pendentes</label>
+        <div id="tt-lista">${lista.map(linha).join('')}</div>
+        <div class="acoes-gaveta" style="margin-top:1rem"><button class="btn" id="tt-importar-ok" ${pendentes.length ? '' : 'disabled'}><span>Importar selecionados</span></button><span class="suave" id="tt-progresso"></span></div>`
+        : '<div class="aviso">Nenhum produto encontrado nesta loja.</div>'}`;
+    $('#tt-todos')?.addEventListener('change', (e) => document.querySelectorAll('.tt-sel:not(:disabled)').forEach((c) => { c.checked = e.target.checked; }));
+    $('#tt-importar-ok')?.addEventListener('click', async () => {
+      const ids = [...document.querySelectorAll('.tt-sel:checked')].map((c) => c.dataset.id);
+      if (!ids.length) return toast('Marque pelo menos um produto.');
+      const b = $('#tt-importar-ok'); b.disabled = true;
+      const prog = $('#tt-progresso');
+      const resultado = { importados: [], vinculados: [], pulados: [], erros: [] };
+      // Em lotes de 3 produtos: as fotos são baixadas no servidor e cada um leva alguns segundos.
+      for (let i = 0; i < ids.length; i += 3) {
+        prog.textContent = `Importando ${Math.min(i + 3, ids.length)} de ${ids.length}…`;
+        try {
+          const r = await api('/api/admin/tiktok/importar', { method: 'POST', body: { ids: ids.slice(i, i + 3) } });
+          resultado.importados.push(...r.importados); resultado.vinculados.push(...(r.vinculados || [])); resultado.pulados.push(...r.pulados); resultado.erros.push(...r.erros);
+        } catch (e) { resultado.erros.push(e.message); }
+      }
+      prog.textContent = '';
+      const semFoto = resultado.importados.filter((x) => !x.fotos).length;
+      $('#gaveta-conteudo').innerHTML = `<span class="etiqueta">TikTok Shop</span><h2>Importação concluída</h2>
+        <div class="aviso ok">${resultado.importados.length} produto(s) criado(s)${resultado.vinculados.length ? ` · ${resultado.vinculados.length} vinculado(s) a produto(s) existente(s)` : ''}${resultado.pulados.length ? ` · ${resultado.pulados.length} já existia(m)` : ''}${semFoto ? ` · ${semFoto} sem foto (não foi possível baixar)` : ''}.</div>
+        ${resultado.erros.length ? `<div class="aviso erro"><strong>${resultado.erros.length} erro(s):</strong><br>${resultado.erros.map(esc).join('<br>')}</div>` : ''}
+        <ul style="padding-left:1.2rem">${resultado.importados.map((x) => `<li>${esc(x.nome)} <span class="suave">(${x.fotos} foto(s))</span></li>`).join('')}${resultado.vinculados.map((x) => `<li>${esc(x.nome)} <span class="suave">(só vinculado — já existia)</span></li>`).join('')}</ul>
+        <p class="ajuda">Confira preço, categoria e cores na ficha de cada produto. Produtos desativados no TikTok entraram como inativos.</p>
+        <div class="acoes-gaveta"><button class="btn" id="tt-ver-produtos"><span>Ver produtos</span></button></div>`;
+      $('#tt-ver-produtos').onclick = () => { fecharGaveta(); irPara('produtos'); };
+    });
   }
 
   iniciar().catch(() => telaLogin());

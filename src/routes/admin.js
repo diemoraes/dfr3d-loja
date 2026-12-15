@@ -12,6 +12,7 @@ import { emailAtivo, celularAtivo, enviarEmail, avisarCelular } from '../notific
 import { etiquetaAtiva, gerarEtiqueta, buscarRastreio } from '../etiqueta.js';
 import { fazerBackup, listarBackups } from '../tarefas.js';
 import * as ML from '../mercadolivre.js';
+import * as TT from '../tiktokshop.js';
 import { gerarCaptcha, exigirCaptcha, turnstileAtivo } from '../captcha.js';
 
 const reais = (v) => {
@@ -42,6 +43,8 @@ function dadosProduto(b) {
   exigir(new Set(mlIds).size === mlIds.length, 'Há códigos do Mercado Livre repetidos.');
   exigir(mlIds.every((id) => /^MLB\d+$/.test(id)), 'Código do anúncio do Mercado Livre inválido (ex.: MLB1234567890). Use um ou mais códigos separados por vírgula.');
   const mlId = mlIds.join(',');
+  const tiktokId = limpar(b.tiktok_item_id, 30).trim();
+  exigir(!tiktokId || /^\d+$/.test(tiktokId), 'Código do produto no TikTok Shop inválido (só números).');
   return {
     nome,
     descricao: limpar(b.descricao, 5000),
@@ -61,12 +64,13 @@ function dadosProduto(b) {
     personalizacao: limpar(b.personalizacao, 60),
     personalizacao_max: Math.min(Math.max(Math.floor(Number(b.personalizacao_max) || 20), 1), 200),
     ml_item_id: mlId,
+    tiktok_item_id: tiktokId,
     promo_pct: Math.min(Math.max(Math.floor(Number(b.promo_pct) || 0), 0), 90),
     promo_ate: /^\d{4}-\d{2}-\d{2}$/.test(b.promo_ate || '') ? b.promo_ate : '',
   };
 }
 const CAMPOS = ['nome', 'descricao', 'categoria', 'preco_cents', 'estoque', 'prazo_dias', 'cores', 'peso_g', 'largura_cm', 'altura_cm', 'comprimento_cm',
-  'ativo', 'destaque', 'variacoes', 'variacao_rotulo', 'personalizacao', 'personalizacao_max', 'ml_item_id', 'promo_pct', 'promo_ate'];
+  'ativo', 'destaque', 'variacoes', 'variacao_rotulo', 'personalizacao', 'personalizacao_max', 'ml_item_id', 'tiktok_item_id', 'promo_pct', 'promo_ate'];
 
 function slugUnico(base, ignorarId = 0) {
   let slug = slugify(base), n = 2;
@@ -76,7 +80,7 @@ function slugUnico(base, ignorarId = 0) {
 
 function produtoAdmin(p) {
   return { ...produtoPublico(p), ativo: p.ativo === 1, peso_g: p.peso_g, largura_cm: p.largura_cm, altura_cm: p.altura_cm,
-    comprimento_cm: p.comprimento_cm, arquivos_imagens: lerJson(p.imagens), variacoes_brutas: lerJson(p.variacoes), promo_pct_config: p.promo_pct, promo_ate_config: p.promo_ate, cores_texto: p.cores, preco_base_cents: p.preco_cents, ml_item_id: p.ml_item_id };
+    comprimento_cm: p.comprimento_cm, arquivos_imagens: lerJson(p.imagens), variacoes_brutas: lerJson(p.variacoes), promo_pct_config: p.promo_pct, promo_ate_config: p.promo_ate, cores_texto: p.cores, preco_base_cents: p.preco_cents, ml_item_id: p.ml_item_id, tiktok_item_id: p.tiktok_item_id || '' };
 }
 
 function pedidoAdmin(p) {
@@ -106,7 +110,7 @@ export function rotasAdmin(r) {
     sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookie });
   });
   r.post('/api/admin/logout', (req, res) => sendJson(res, 200, { ok: true }, { 'Set-Cookie': logoutCookie() }));
-  r.get('/api/admin/me', (req, res) => sendJson(res, 200, { logado: estaLogado(req), pagamento_online: mpAtivo(), etiqueta: etiquetaAtiva(), ml: ML.mlConectado() }));
+  r.get('/api/admin/me', (req, res) => sendJson(res, 200, { logado: estaLogado(req), pagamento_online: mpAtivo(), etiqueta: etiquetaAtiva(), ml: ML.mlConectado(), tiktok: TT.ttConectado() }));
 
   // ---------- Resumo ----------
   r.get('/api/admin/resumo', (req, res) => {
@@ -383,6 +387,7 @@ export function rotasAdmin(r) {
       telegram: Boolean(config.telegram.token), whatsapp_callmebot: Boolean(config.callmebot.apikey),
       analytics: { ga: Boolean(config.analytics.ga), pixel: Boolean(config.analytics.metaPixel) },
       ml: { configurado: ML.mlConfigurado(), conectado: ML.mlConectado(), conta, contas, desconto_importacao: config.mlDescontoImportacaoPct, webhook: `${config.baseUrl}/api/webhooks/mercadolivre`, redirect: `${config.baseUrl}/api/admin/ml/callback` },
+      tiktok: { configurado: TT.ttConfigurado(), conectado: TT.ttConectado(), situacao: TT.situacao(), desconto_importacao: config.tiktokDescontoImportacaoPct, redirect: `${config.baseUrl}/api/admin/tiktok/callback` },
       backups: listarBackups(), ultimo_backup: lerAjuste('ultimo_backup'),
       expira_horas: config.pedidoExpiraHoras, banco: ehMysql ? 'MySQL' : 'SQLite (arquivo)',
       google: Boolean(config.google.clientId && config.google.clientSecret), google_redirect: `${config.baseUrl}/api/conta/google/callback`,
@@ -470,5 +475,53 @@ export function rotasAdmin(r) {
     const erros = [];
     for (const p of vinculados) await ML.enviarEstoque(p).catch((e) => erros.push(`${p.nome}: ${e.message}`));
     sendJson(res, 200, { enviados: vinculados.length - erros.length, erros });
+  });
+
+  // ---------- TikTok Shop ----------
+  r.get('/api/admin/tiktok/conectar', (req, res) => {
+    exigirAdmin(req);
+    exigir(TT.ttConfigurado(), 'Preencha App Key, App Secret e Service ID em Configurações → TikTok Shop.');
+    const state = crypto.randomBytes(16).toString('hex');
+    salvarAjuste('tiktok_state', { state, expira: Date.now() + 10 * 60_000 });
+    redirect(res, TT.urlAutorizacao(state));
+  });
+  // O retorno vem do site do TikTok (o cookie do painel não acompanha): a segurança é o "state" de uso único.
+  // Se o vendedor recusar, o TikTok volta com code=null e error=auth_denied.
+  r.get('/api/admin/tiktok/callback', async (req, res, { query }) => {
+    const salvo = lerAjuste('tiktok_state');
+    const code = query.get('code');
+    const ok = salvo && salvo.expira > Date.now() && query.get('state') === salvo.state && code && code !== 'null';
+    salvarAjuste('tiktok_state', null);
+    if (!ok) return redirect(res, '/admin#integracoes?tiktok=erro');
+    try { await TT.conectar(code); redirect(res, '/admin#integracoes?tiktok=ok'); }
+    catch (e) { console.error(e.message); redirect(res, '/admin#integracoes?tiktok=erro'); }
+  });
+  r.post('/api/admin/tiktok/desconectar', async (req, res) => {
+    exigirAdmin(req);
+    TT.desconectar();
+    sendJson(res, 200, { ok: true });
+  });
+  r.get('/api/admin/tiktok/produto/:id', async (req, res, { params }) => {
+    exigirAdmin(req);
+    sendJson(res, 200, await TT.lerProduto(params.id));
+  });
+  // Importação de produtos do TikTok Shop como produtos da loja
+  r.get('/api/admin/tiktok/produtos', async (req, res) => {
+    exigirAdmin(req);
+    sendJson(res, 200, await TT.listarProdutos());
+  });
+  r.post('/api/admin/tiktok/importar', async (req, res) => {
+    exigirAdmin(req);
+    const b = await readJson(req);
+    const ids = (Array.isArray(b.ids) ? b.ids : []).map((x) => limpar(x, 30)).filter(Boolean).slice(0, 200);
+    exigir(ids.length, 'Escolha pelo menos um produto.');
+    const colunas = [...CAMPOS, 'imagens'];
+    const inserirProduto = (d) => {
+      const info = db.prepare(`INSERT INTO produtos (slug, ${colunas.join(', ')}) VALUES (?, ${colunas.map(() => '?').join(', ')})`)
+        .run(slugUnico(d.nome), ...colunas.map((c) => d[c]));
+      return Number(info.lastInsertRowid);
+    };
+    const r = await TT.importarProdutos(ids, { salvarFoto: salvarImagemBuffer, inserirProduto });
+    sendJson(res, 200, r);
   });
 }
