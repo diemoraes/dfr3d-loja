@@ -633,7 +633,7 @@ export async function publicarProdutos(ids, { lerFoto }) {
       };
       let d;
       const tentadas = new Set();
-      const tentar = async (categoryId) => { tentadas.add(String(categoryId)); return criar(categoryId) };
+      const tentar = async (categoryId) => { tentadas.add(String(categoryId)); return criar(categoryId); };
       try {
         d = await tentar(await resolverCategoria(p));
       } catch (e) {
