@@ -1,15 +1,18 @@
-// Integração com o TikTok Shop (Fase 1: leitura e importação de produtos → loja)
+// Integração com o TikTok Shop (Fase 1: leitura/importação → loja; Fase 2: publicação loja → TikTok + sincronização)
 // Espelha o desenho da integração do Mercado Livre (src/mercadolivre.js):
 // - App personalizado no Partner Center; chaves em Painel → Configurações → TikTok Shop
 // - Loja conectada por OAuth (link de autorização + callback); tokens guardados em `ajustes`
 // - Importação de produtos do TikTok como produtos da loja, com desconto configurável
-// Nada é publicado ou alterado no TikTok nesta fase (publicação é a Fase 2).
+// - Publicação de produtos da loja no TikTok, com acréscimo configurável e estoque fixo
+//   renovável (a loja é sob demanda); sincronização manual de preço/estoque/status pelo painel
 import crypto from 'node:crypto';
 import { config } from './config.js';
-import { db, lerAjuste, salvarAjuste } from './db.js';
+import { db, lerAjuste, salvarAjuste, lerJson } from './db.js';
+import { normalizar } from './catalogo.js';
 import { HttpError } from './http.js';
 import { normalizar } from './catalogo.js';
 import { categoriaDaLoja, baseSemCor } from './mercadolivre.js';
+
 
 const API = 'https://open-api.tiktokglobalshop.com';
 const AUTH = 'https://auth.tiktok-shops.com';
@@ -345,6 +348,362 @@ export async function importarProdutos(ids, { salvarFoto, inserirProduto }) {
       resultado.importados.push({ id, produto_id: produtoId, nome: d.nome, fotos: imagens.length });
     } catch (e) {
       resultado.erros.push(`${id}: ${e.message}`);
+    }
+  }
+  return resultado;
+}
+
+// ---------- Publicação de produtos da loja → TikTok (Fase 2) ----------
+
+/**
+ * Preço no TikTok a partir do preço do site: acréscimo de publicação configurado
+ * (padrão 18%, inverso aproximado do desconto de importação de 15%) e arredondamento
+ * para o valor comercial terminado em ,90. Exportado para testes.
+ */
+export function precoTikTokSite(precoCents) {
+  const pct = config.tiktokAcrescimoPublicacaoPct ?? 18;
+  const comAcrescimo = Math.round(precoCents * (100 + pct) / 100);
+  const arredondado = Math.round((comAcrescimo - 90) / 100) * 100 + 90;
+  return Math.max(90, arredondado);
+}
+
+const escaparHtml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** Descrição do site (texto puro) como HTML simples, formato que o TikTok espera.
+ *  Sem <img> externo: o TikTok só aceita imagens hospedadas por ele. Exportado para testes. */
+export function descricaoHtml(texto) {
+  const limpo = String(texto || '').trim().slice(0, 9000);
+  if (!limpo) return '<p>Produto impresso em 3D pela DFR 3D.</p>';
+  return limpo.split(/\n{2,}/).map((par) => `<p>${escaparHtml(par).replace(/\n/g, '<br>')}</p>`).join('');
+}
+
+const listaCores = (p) => String(p.cores || '').split(',').map((c) => c.trim()).filter(Boolean).slice(0, 30);
+const listaVariacoes = (p) => lerJson(p.variacoes).filter((v) => v && v.nome && Number(v.preco_cents) > 0).slice(0, 50);
+
+/**
+ * SKUs do TikTok a partir das cores e variações da ficha. Combina cor × variação
+ * (todos os SKUs com o mesmo conjunto de atributos, como a API exige); SKU único
+ * sem atributos quando não há cor nem variação. Preço de cada SKU já com o acréscimo.
+ * Exportado para testes.
+ */
+export function skusParaTikTok(p, { estoque, warehouseId } = {}) {
+  const cores = listaCores(p);
+  const variacoes = listaVariacoes(p);
+  const rotulo = String(p.variacao_rotulo || 'Tamanho').slice(0, 30) || 'Tamanho';
+  const combos = [];
+  for (const v of variacoes.length ? variacoes : [null]) {
+    for (const cor of cores.length ? cores : [null]) combos.push({ v, cor });
+  }
+  if (combos.length > 100) throw new HttpError(400, `Produto com ${combos.length} combinações de cor/variação — o TikTok aceita no máximo 100 SKUs por produto.`);
+  const qtd = estoque ?? config.tiktokEstoquePublicacao ?? 5;
+  return combos.map(({ v, cor }, i) => {
+    const atributos = [];
+    if (cores.length) atributos.push({ name: 'Cor', value_name: cor });
+    if (variacoes.length) atributos.push({ name: rotulo, value_name: String(v.nome).slice(0, 60) });
+    const sku = {
+      seller_sku: `DFR3D-${p.id}${combos.length > 1 ? `-${i + 1}` : ''}`,
+      price: { amount: (precoTikTokSite(v ? Number(v.preco_cents) : Number(p.preco_cents)) / 100).toFixed(2), currency: 'BRL' },
+      inventory: [{ ...(warehouseId ? { warehouse_id: String(warehouseId) } : {}), quantity: qtd }],
+    };
+    if (atributos.length) sku.sales_attributes = atributos;
+    return sku;
+  });
+}
+
+/** Corpo do POST /product/202309/products a partir da ficha. Exportado para testes. */
+export function payloadPublicacao(p, { categoryId, mainImages, warehouseId, productAttributes } = {}) {
+  const payload = {
+    save_mode: 'LISTING', // vai para a auditoria do TikTok (status PENDING até aprovar)
+    title: String(p.nome || '').trim().slice(0, 255),
+    description: descricaoHtml(p.descricao),
+    category_id: String(categoryId),
+    main_images: (mainImages || []).slice(0, 9).map((uri) => ({ uri })),
+    skus: skusParaTikTok(p, { warehouseId }),
+    package_weight: { value: (Math.max(1, Number(p.peso_g) || 200) / 1000).toFixed(3), unit: 'KILOGRAM' },
+    package_dimensions: {
+      length: String(Math.max(1, Math.round(Number(p.comprimento_cm) || 10))),
+      width: String(Math.max(1, Math.round(Number(p.largura_cm) || 10))),
+      height: String(Math.max(1, Math.round(Number(p.altura_cm) || 10))),
+      unit: 'CENTIMETER',
+    },
+  };
+  if (productAttributes?.length) payload.product_attributes = productAttributes;
+  return payload;
+}
+
+/** De-para categoria do site → category_id do TikTok, do campo de Configurações (JSON).
+ *  Inválido/vazio = {} (cai na recomendação do TikTok). Exportado para testes. */
+export function mapaCategoriasDe(texto) {
+  try {
+    const obj = JSON.parse(String(texto || ''));
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
+    return Object.fromEntries(Object.entries(obj).filter(([, v]) => /^\d+$/.test(String(v))).map(([k, v]) => [k, String(v)]));
+  } catch { return {}; }
+}
+
+// Chamada multipart assinada (upload de imagem). Na assinatura, o corpo multipart
+// NÃO entra na base (regra da documentação para form-data); só query + caminho.
+async function ttMultipart(caminho, formData, query = {}) {
+  const t = await token();
+  const params = { app_key: config.tiktok.appKey, timestamp: String(Math.floor(Date.now() / 1000)), ...query };
+  params.sign = assinar(caminho, params, '', config.tiktok.appSecret);
+  const res = await fetch(`${API}${caminho}?${new URLSearchParams(params)}`, {
+    method: 'POST',
+    headers: { 'x-tts-access-token': t.access_token, Accept: 'application/json' },
+    body: formData,
+    signal: AbortSignal.timeout(60000),
+  });
+  const d = await res.text().then(interpretarJson).catch(() => ({}));
+  if (!res.ok || (d.code !== undefined && d.code !== 0)) {
+    const erro = new HttpError(502, `TikTok Shop: ${d.message || res.status}`);
+    erro.ttCode = d.code;
+    throw erro;
+  }
+  return d.data ?? {};
+}
+
+const MIME_FOTO = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
+
+/** Sobe uma foto da loja para a hospedagem do TikTok e devolve a uri dela.
+ *  O TikTok não aceita URL externa nas imagens principais — upload é obrigatório. */
+async function enviarImagem(buf, nomeArquivo) {
+  const ext = String(nomeArquivo || '').split('.').pop().toLowerCase();
+  const form = new FormData();
+  form.append('data', new Blob([buf], { type: MIME_FOTO[ext] || 'image/jpeg' }), nomeArquivo || 'foto.jpg');
+  form.append('use_case', 'MAIN_IMAGE');
+  const d = await ttMultipart('/product/202309/images/upload', form, { shop_cipher: cipher() });
+  if (!d.uri) throw new Error('upload de imagem sem uri na resposta do TikTok');
+  return d.uri;
+}
+
+/** Depósito padrão da loja (para o estoque dos SKUs). Sem ele, o TikTok usa o
+ *  depósito padrão da conta — por isso falha aqui não bloqueia a publicação. */
+async function warehousePadrao() {
+  const guardado = lerAjuste('tiktok_warehouse_id');
+  if (guardado) return guardado;
+  try {
+    const d = await tt('/logistics/202309/warehouses', { query: { shop_cipher: cipher() } });
+    const lista = d.warehouses || [];
+    const escolhido = lista.find((w) => w.is_default) || lista[0];
+    if (escolhido?.id) {
+      salvarAjuste('tiktok_warehouse_id', String(escolhido.id));
+      return String(escolhido.id);
+    }
+  } catch (e) {
+    console.error('TikTok Shop: não consegui listar os depósitos:', e.message);
+  }
+  return null;
+}
+
+/**
+ * Categoria folha do TikTok para o produto, nesta ordem:
+ * 1) de-para configurado em Configurações (categoria do site → category_id);
+ * 2) recomendação do TikTok a partir de título/descrição;
+ * 3) busca na árvore de categorias pela categoria do site.
+ */
+async function resolverCategoria(p) {
+  const mapa = mapaCategoriasDe(config.tiktokCategoriasMapa);
+  if (p.categoria && mapa[p.categoria]) return mapa[p.categoria];
+  try {
+    const d = await tt('/product/202309/categories/recommend', {
+      metodo: 'POST', query: { shop_cipher: cipher() },
+      corpo: { product_title: String(p.nome || '').slice(0, 255), description: descricaoHtml(p.descricao) },
+    });
+    const cadeia = d.category_chains || d.categories || [];
+    const folha = cadeia.find((c) => c.is_leaf) || cadeia[cadeia.length - 1];
+    const id = folha?.id || d.leaf_category_id || d.category_id;
+    if (id) return String(id);
+  } catch (e) {
+    console.error('TikTok Shop: recomendação de categoria falhou:', e.message);
+  }
+  const termo = String(p.categoria || p.nome || '').trim();
+  if (termo) {
+    const d = await tt('/product/202309/categories', { query: { shop_cipher: cipher(), locale: 'pt-BR', keyword: termo } });
+    const folha = (d.categories || []).find((c) => c.is_leaf && (c.permission_statuses || []).includes('AVAILABLE'))
+      || (d.categories || []).find((c) => c.is_leaf);
+    if (folha?.id) return String(folha.id);
+  }
+  throw new HttpError(400, `Não encontrei uma categoria do TikTok para "${p.nome}" (categoria do site: ${p.categoria || '—'}). Configure o de-para em Configurações → TikTok Shop.`);
+}
+
+/**
+ * Atributos obrigatórios da categoria: preenche o que dá para saber da ficha
+ * (material PLA/PETG, origem Brasil, marca/fabricante DFR 3D) e devolve a lista
+ * dos que faltam, para erro claro em pt-BR em vez de recusa genérica da API.
+ * Exportado para testes.
+ */
+export function preencherAtributos(atributos, p) {
+  const preenchidos = [];
+  const faltando = [];
+  for (const a of atributos || []) {
+    if (!a.is_required) continue;
+    const nome = normalizar(a.name || '');
+    const valores = a.values || [];
+    const achaValor = (padrao) => valores.find((v) => padrao.test(normalizar(v.name || '')));
+    let valor = null;
+    if (/material/.test(nome)) valor = achaValor(/pla|petg|plastico|plastic/) || (valores.length ? null : { name: 'PLA' });
+    else if (/origem|origin|pais|country|fabricacao/.test(nome)) valor = achaValor(/brasil|brazil/) || (valores.length ? null : { name: 'Brasil' });
+    else if (/marca|brand|fabricante|manufacturer/.test(nome)) valor = achaValor(/sem marca|no brand|outros|other|dfr/) || (valores.length ? null : { name: 'DFR 3D' });
+    else if (/modelo|model/.test(nome) && !valores.length) valor = { name: String(p.nome || 'DFR 3D').slice(0, 60) };
+    if (valor) preenchidos.push({ id: String(a.id), values: [valor.id ? { id: String(valor.id) } : { name: valor.name }] });
+    else faltando.push(a.name || String(a.id));
+  }
+  return { product_attributes: preenchidos, faltando };
+}
+
+async function atributosDaCategoria(categoryId, p) {
+  let atributos = [];
+  try {
+    const d = await tt(`/product/202309/categories/${encodeURIComponent(categoryId)}/attributes`, {
+      query: { shop_cipher: cipher(), locale: 'pt-BR' },
+    });
+    atributos = d.attributes || [];
+  } catch (e) {
+    // Sem a lista de atributos, tenta publicar sem eles: se a categoria exigir
+    // algum, a própria API recusa e a mensagem dela aparece no painel.
+    console.error('TikTok Shop: não consegui ler os atributos da categoria:', e.message);
+    return [];
+  }
+  const { product_attributes, faltando } = preencherAtributos(atributos, p);
+  if (faltando.length) {
+    throw new HttpError(400, `A categoria do TikTok exige atributo(s) que a ficha não tem: ${faltando.join(', ')}. Publique este item manualmente no Seller Center ou ajuste o de-para de categorias em Configurações → TikTok Shop.`);
+  }
+  return product_attributes;
+}
+
+/** Produtos do site para a tela de publicação (só banco local, sem chamar o TikTok):
+ *  sem vínculo = publicáveis; vinculados = sincronizáveis. */
+export function listarPublicaveis() {
+  const todos = db.prepare('SELECT * FROM produtos ORDER BY nome').all();
+  const semVinculo = [];
+  const vinculados = [];
+  for (const p of todos) {
+    const foto = lerJson(p.imagens)[0];
+    const item = {
+      id: p.id, nome: p.nome, categoria: p.categoria || '', ativo: p.ativo === 1,
+      preco_cents: p.preco_cents, preco_tiktok_cents: precoTikTokSite(p.preco_cents),
+      miniatura: foto ? `/uploads/${foto}` : '', tem_foto: Boolean(foto),
+    };
+    if (p.tiktok_item_id) vinculados.push({ ...item, tiktok_item_id: String(p.tiktok_item_id) });
+    else semVinculo.push(item);
+  }
+  return { sem_vinculo: semVinculo, vinculados, acrescimo_pct: config.tiktokAcrescimoPublicacaoPct ?? 18, estoque: config.tiktokEstoquePublicacao ?? 5 };
+}
+
+/**
+ * Publica produtos do site no TikTok (por id do site). Já vinculados são pulados
+ * (nunca republica/duplica); ao publicar, grava o código retornado em tiktok_item_id.
+ * O anúncio entra em auditoria do TikTok (PENDING) até aprovar.
+ * @param {number[]} ids
+ * @param {{lerFoto:(nome:string)=>Buffer|null}} deps
+ */
+export async function publicarProdutos(ids, { lerFoto }) {
+  const resultado = { publicados: [], pulados: [], erros: [] };
+  const warehouseId = await warehousePadrao();
+  for (const idBruto of ids) {
+    const id = Number(idBruto);
+    const p = db.prepare('SELECT * FROM produtos WHERE id = ?').get(id);
+    if (!p) { resultado.erros.push(`${idBruto}: produto não encontrado no site`); continue; }
+    if (p.tiktok_item_id) { resultado.pulados.push({ id: p.id, nome: p.nome, motivo: 'já vinculado ao TikTok' }); continue; }
+    try {
+      if (p.ativo !== 1) throw new Error('produto inativo no site — ative na ficha antes de publicar');
+      if (!(Number(p.preco_cents) > 0)) throw new Error('produto sem preço na ficha');
+      const fotos = lerJson(p.imagens).slice(0, 9);
+      if (!fotos.length) throw new Error('produto sem foto — o TikTok exige pelo menos 1 imagem');
+      const uris = [];
+      for (const nome of fotos) {
+        const buf = lerFoto(nome);
+        if (!buf) continue;
+        try { uris.push(await enviarImagem(buf, nome)); } catch (e) { console.error(`TikTok publicar ${p.id} foto ${nome}:`, e.message); }
+      }
+      if (!uris.length) throw new Error('nenhuma foto conseguiu subir para o TikTok');
+      const categoryId = await resolverCategoria(p);
+      const productAttributes = await atributosDaCategoria(categoryId, p);
+      const payload = payloadPublicacao(p, { categoryId, mainImages: uris, warehouseId, productAttributes });
+      const d = await tt('/product/202309/products', { metodo: 'POST', query: { shop_cipher: cipher() }, corpo: payload });
+      const novoId = String(d.product_id || d.id || '');
+      if (!/^\d+$/.test(novoId)) throw new Error('o TikTok não devolveu o código do produto criado');
+      db.prepare('UPDATE produtos SET tiktok_item_id = ? WHERE id = ?').run(novoId, p.id);
+      resultado.publicados.push({ id: p.id, nome: p.nome, tiktok_item_id: novoId, fotos: uris.length, status: statusPt(d.status || 'PENDING') });
+    } catch (e) {
+      resultado.erros.push(`${p.nome}: ${e.message}`);
+    }
+  }
+  return resultado;
+}
+
+// Preço do site correspondente a um SKU do TikTok: casa o valor do atributo com o
+// nome da variação da ficha; sem casamento (ex.: SKU só de cor), usa o preço base.
+function precoSiteDoSku(p, sku) {
+  const valores = (sku.sales_attributes || []).map((a) => normalizar(a.value_name || ''));
+  const variacao = listaVariacoes(p).find((v) => valores.includes(normalizar(v.nome)));
+  return variacao ? Number(variacao.preco_cents) : Number(p.preco_cents);
+}
+
+const errosParciais = (d) => (d?.errors || []).map((e) => e.message || JSON.stringify(e)).filter(Boolean);
+
+/**
+ * Sincroniza produtos vinculados (por id do site) com o TikTok, sob demanda pelo
+ * painel: preço (site + acréscimo, ,90), estoque fixo renovado e ativar/pausar
+ * conforme o produto está ativo no site. Sem sincronização automática.
+ */
+export async function sincronizarProdutos(ids) {
+  const resultado = { sincronizados: [], pulados: [], erros: [] };
+  const estoque = config.tiktokEstoquePublicacao ?? 5;
+  for (const idBruto of ids) {
+    const p = db.prepare('SELECT * FROM produtos WHERE id = ?').get(Number(idBruto));
+    if (!p) { resultado.erros.push(`${idBruto}: produto não encontrado no site`); continue; }
+    if (!p.tiktok_item_id) { resultado.pulados.push({ id: p.id, nome: p.nome, motivo: 'sem vínculo com o TikTok' }); continue; }
+    try {
+      const itemId = String(p.tiktok_item_id);
+      const detalhe = await tt(`/product/202309/products/${encodeURIComponent(itemId)}`, { query: { shop_cipher: cipher() } });
+      const status = detalhe.status || '';
+      const skus = detalhe.skus || [];
+      if (!skus.length) throw new Error('produto sem SKUs no TikTok');
+      const acoes = [];
+      // Estoque: renova a quantidade fixa em todos os depósitos já ligados a cada SKU
+      const warehouseId = await warehousePadrao();
+      const inv = await tt(`/product/202309/products/${encodeURIComponent(itemId)}/inventory/update`, {
+        metodo: 'POST', query: { shop_cipher: cipher() },
+        corpo: {
+          skus: skus.map((sku) => ({
+            id: String(sku.id),
+            inventory: (sku.inventory?.length ? sku.inventory : [{ warehouse_id: warehouseId }])
+              .filter((i) => i.warehouse_id)
+              .map((i) => ({ warehouse_id: String(i.warehouse_id), quantity: estoque })),
+          })),
+        },
+      });
+      const invErros = errosParciais(inv);
+      if (invErros.length) throw new Error(`estoque: ${invErros.join('; ')}`);
+      acoes.push(`estoque ${estoque}`);
+      // Preço: a API só aceita em produto ativo (ACTIVATE) e fora de promoção
+      if (status === 'ACTIVATE') {
+        const precos = await tt(`/product/202309/products/${encodeURIComponent(itemId)}/prices/update`, {
+          metodo: 'POST', query: { shop_cipher: cipher() },
+          corpo: {
+            skus: skus.map((sku) => ({
+              id: String(sku.id),
+              price: { amount: (precoTikTokSite(precoSiteDoSku(p, sku)) / 100).toFixed(2), currency: 'BRL' },
+            })),
+          },
+        });
+        const precoErros = errosParciais(precos);
+        if (precoErros.length) throw new Error(`preço: ${precoErros.join('; ')}`);
+        acoes.push('preço');
+      }
+      // Ativar/pausar conforme a ficha (ativar volta para auditoria; o preço
+      // sincroniza na próxima rodada, quando estiver ativo de novo)
+      if (p.ativo === 1 && status === 'SELLER_DEACTIVATED') {
+        await tt('/product/202309/products/activate', { metodo: 'POST', query: { shop_cipher: cipher() }, corpo: { product_ids: [itemId] } });
+        acoes.push('reativado (em auditoria)');
+      } else if (p.ativo !== 1 && status === 'ACTIVATE') {
+        await tt('/product/202309/products/deactivate', { metodo: 'POST', query: { shop_cipher: cipher() }, corpo: { product_ids: [itemId] } });
+        acoes.push('pausado');
+      }
+      resultado.sincronizados.push({ id: p.id, nome: p.nome, tiktok_item_id: itemId, status: statusPt(status), acoes });
+    } catch (e) {
+      resultado.erros.push(`${p.nome}: ${e.message}`);
     }
   }
   return resultado;
