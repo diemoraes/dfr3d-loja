@@ -4,13 +4,16 @@
 // - Loja conectada por OAuth (link de autorização + callback); tokens guardados em `ajustes`
 // - Importação de produtos do TikTok como produtos da loja, com desconto configurável
 // - Publicação de produtos da loja no TikTok, com acréscimo configurável e estoque fixo
-//   renovável (a loja é sob demanda); sincronização manual de preço/estoque/status pelo painel
+//   renovável (a loja é sob demanda); sincronização de preço/estoque/status pelo painel
+//   (botão manual e, ao mudar o preço na ficha, automática com trava — ver
+//   atualizarPrecoProdutoTikTok e src/preco-automatico.js)
 import crypto from 'node:crypto';
 import { config } from './config.js';
 import { db, lerAjuste, salvarAjuste, lerJson } from './db.js';
 import { HttpError } from './http.js';
 import { normalizar } from './catalogo.js';
 import { categoriaDaLoja, baseSemCor } from './mercadolivre.js';
+import { precoTikTokDoSite, planejarPrecoTikTok } from './preco-automatico.js';
 
 const API = 'https://open-api.tiktokglobalshop.com';
 const AUTH = 'https://auth.tiktok-shops.com';
@@ -359,10 +362,7 @@ export async function importarProdutos(ids, { salvarFoto, inserirProduto }) {
  * para o valor comercial terminado em ,90. Exportado para testes.
  */
 export function precoTikTokSite(precoCents) {
-  const pct = config.tiktokAcrescimoPublicacaoPct ?? 18;
-  const comAcrescimo = Math.round(precoCents * (100 + pct) / 100);
-  const arredondado = Math.round((comAcrescimo - 90) / 100) * 100 + 90;
-  return Math.max(90, arredondado);
+  return precoTikTokDoSite(precoCents, config.tiktokAcrescimoPublicacaoPct ?? 18);
 }
 
 const escaparHtml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -674,9 +674,10 @@ function precoSiteDoSku(p, sku) {
 const errosParciais = (d) => (d?.errors || []).map((e) => e.message || JSON.stringify(e)).filter(Boolean);
 
 /**
- * Sincroniza produtos vinculados (por id do site) com o TikTok, sob demanda pelo
- * painel: preço (site + acréscimo, ,90), estoque fixo renovado e ativar/pausar
- * conforme o produto está ativo no site. Sem sincronização automática.
+ * Sincroniza produtos vinculados (por id do site) com o TikTok: preço (site +
+ * acréscimo, ,90), estoque fixo renovado e ativar/pausar conforme o produto
+ * está ativo no site. Roda pelo botão manual do painel e pela automação de
+ * preço ao salvar a ficha (atualizarPrecoProdutoTikTok, com a trava).
  */
 export async function sincronizarProdutos(ids) {
   const resultado = { sincronizados: [], pulados: [], erros: [] };
@@ -738,4 +739,47 @@ export async function sincronizarProdutos(ids) {
     }
   }
   return resultado;
+}
+
+/**
+ * Atualiza o preço no TikTok quando o preço do site muda (chamado ao salvar a
+ * ficha no painel, já com o preço novo gravado no banco). TRAVA: só sincroniza
+ * se o produto estiver ativo no TikTok e todos os SKUs estiverem com o preço
+ * esperado a partir do preço ANTIGO do site; divergente ou em auditoria é
+ * pulado e reportado, sem tocar em estoque/status. Estando em sincronia,
+ * reaproveita sincronizarProdutos() (preço + estoque fixo + ativar/pausar
+ * conforme a ficha). Não lança: devolve o resultado para o painel mostrar.
+ */
+export async function atualizarPrecoProdutoTikTok(produto, produtoAntigo) {
+  const precoNovo = precoTikTokSite(produto.preco_cents);
+  const brl = (c) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  if (!produto.tiktok_item_id) return { status: 'pulado', preco_cents: precoNovo, mensagem: 'sem vínculo com o TikTok — preço não atualizado' };
+  if (!ttConectado()) return { status: 'pulado', preco_cents: precoNovo, mensagem: 'TikTok Shop não conectado — preço não atualizado' };
+  try {
+    const itemId = String(produto.tiktok_item_id);
+    const detalhe = await tt(`/product/202309/products/${encodeURIComponent(itemId)}`, { query: { shop_cipher: cipher() } });
+    const plano = planejarPrecoTikTok({
+      status: detalhe.status || '',
+      skus: (detalhe.skus || []).map((sku) => ({
+        preco_atual_cents: precoSku(sku),
+        preco_site_antigo_cents: precoSiteDoSku(produtoAntigo, sku),
+      })),
+    }, produto.preco_cents, config.tiktokAcrescimoPublicacaoPct ?? 18);
+    if (!plano.atualizar) {
+      // Mensagem com o status em português quando o motivo é o status
+      const mensagem = detalhe.status !== 'ACTIVATE'
+        ? `produto ${statusPt(detalhe.status)} no TikTok — preço não atualizado`
+        : plano.motivo;
+      return { status: 'pulado', preco_cents: precoNovo, mensagem };
+    }
+    const r = await sincronizarProdutos([produto.id]);
+    if (r.erros.length) return { status: 'erro', preco_cents: precoNovo, mensagem: r.erros.join('; ') };
+    const sincronizado = r.sincronizados[0];
+    if (!sincronizado || !sincronizado.acoes.includes('preço')) {
+      return { status: 'pulado', preco_cents: precoNovo, mensagem: `produto ${sincronizado?.status || 'indisponível'} no TikTok — preço não atualizado` };
+    }
+    return { status: 'atualizado', preco_cents: precoNovo, mensagem: `atualizado para ${brl(precoNovo)}` };
+  } catch (e) {
+    return { status: 'erro', preco_cents: precoNovo, mensagem: e.message };
+  }
 }

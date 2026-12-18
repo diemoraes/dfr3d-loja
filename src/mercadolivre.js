@@ -7,6 +7,7 @@ import { db, lerAjuste, salvarAjuste } from './db.js';
 import { eventos, emitir } from './eventos.js';
 import { HttpError } from './http.js';
 import { normalizar } from './catalogo.js';
+import { precoMercadoLivreDoSite, planejarPrecoML } from './preco-automatico.js';
 
 const API = 'https://api.mercadolibre.com';
 export const mlConfigurado = () => Boolean(config.mercadoLivre.clientId && config.mercadoLivre.clientSecret);
@@ -280,6 +281,63 @@ export async function enviarEstoque(produto) {
     catch (e) { erros.push(`${v.ml_item_id}: ${e.message}`); }
   }
   if (erros.length) throw new Error(erros.join('; '));
+}
+
+/** Preço do anúncio a partir do preço do site (inverso do desconto de importação). */
+export const precoMLDoSite = (precoSiteCents) => precoMercadoLivreDoSite(precoSiteCents, config.mlDescontoImportacaoPct ?? 15);
+
+/**
+ * Atualiza o preço dos anúncios vinculados quando o preço do site muda (chamado
+ * ao salvar a ficha no painel). Cada código usa o token da conta dona, como no
+ * estoque. TRAVA: só atualiza anúncio/variação cujo preço atual seja o esperado
+ * a partir do preço ANTIGO do site; divergente é pulado e reportado, nunca
+ * sobrescrito. Não lança: devolve o resultado por anúncio para o painel mostrar.
+ */
+export async function atualizarPrecoProdutoML(produto, produtoAntigo) {
+  const comVariacoes = (p) => ({ preco_cents: p.preco_cents,
+    variacoes: (() => { try { return JSON.parse(p.variacoes || '[]'); } catch { return []; } })() });
+  const precoNovo = precoMLDoSite(produto.preco_cents);
+  if (!mlConectado()) return { status: 'pulado', preco_cents: precoNovo, mensagem: 'Mercado Livre não conectado — preço não atualizado' };
+  let vinculos = vinculosDoProduto(produto.id);
+  if (!vinculos.length) {
+    const principal = contaPrincipal();
+    if (!principal) return { status: 'pulado', preco_cents: precoNovo, mensagem: 'Mercado Livre não conectado — preço não atualizado' };
+    vinculos = idsDoProduto(produto.ml_item_id).map((id) => ({ ml_item_id: id, conta_user_id: principal.user_id }));
+  }
+  if (!vinculos.length) return { status: 'pulado', preco_cents: precoNovo, mensagem: 'sem anúncio vinculado — preço não atualizado' };
+
+  const atualizarUm = async (v) => {
+    try {
+      const item = await ml(`/items/${encodeURIComponent(v.ml_item_id)}`, {}, v.conta_user_id);
+      const plano = planejarPrecoML(item, comVariacoes(produtoAntigo), comVariacoes(produto), config.mlDescontoImportacaoPct ?? 15);
+      if (!plano.atualizar) return { id: v.ml_item_id, status: 'pulado', motivo: plano.motivo };
+      await ml(`/items/${encodeURIComponent(v.ml_item_id)}`, { method: 'PUT', body: JSON.stringify(plano.corpo) }, v.conta_user_id);
+      return { id: v.ml_item_id, status: 'atualizado', preco_cents: plano.preco_novo_cents,
+        ...(plano.variacoes_puladas ? { motivo: `${plano.variacoes_puladas} variação(ões) com preço divergente não alterada(s)` } : {}) };
+    } catch (e) {
+      return { id: v.ml_item_id, status: 'erro', motivo: e.message };
+    }
+  };
+  // Em lotes de 5 (produto com 18 anúncios não pode travar o salvamento em série)
+  const detalhes = [];
+  for (let i = 0; i < vinculos.length; i += 5) {
+    detalhes.push(...await Promise.all(vinculos.slice(i, i + 5).map(atualizarUm)));
+  }
+  const atualizados = detalhes.filter((d) => d.status === 'atualizado').length;
+  const pulados = detalhes.filter((d) => d.status === 'pulado').length;
+  const erros = detalhes.filter((d) => d.status === 'erro').length;
+  const brl = (c) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  if (atualizados === detalhes.length) {
+    return { status: 'atualizado', preco_cents: precoNovo, detalhes,
+      mensagem: detalhes.length > 1 ? `${atualizados} anúncios atualizados para ${brl(precoNovo)}` : `atualizado para ${brl(precoNovo)}` };
+  }
+  if (atualizados > 0) {
+    return { status: 'parcial', preco_cents: precoNovo, detalhes,
+      mensagem: `${atualizados} de ${detalhes.length} anúncio(s) atualizado(s) para ${brl(precoNovo)}${pulados ? ` · ${pulados} pulado(s) por preço divergente` : ''}${erros ? ` · ${erros} com erro` : ''}` };
+  }
+  if (erros && !pulados) return { status: 'erro', preco_cents: precoNovo, detalhes, mensagem: detalhes[0].motivo };
+  return { status: 'pulado', preco_cents: precoNovo, detalhes,
+    mensagem: detalhes.length === 1 ? detalhes[0].motivo : `${pulados} anúncio(s) com preço divergente da regra — não alterado(s)${erros ? ` · ${erros} com erro` : ''}` };
 }
 
 /** Notificação do ML: uma venda lá baixa o estoque aqui (cada pedido só uma vez).

@@ -14,6 +14,7 @@ import { etiquetaAtiva, gerarEtiqueta, buscarRastreio } from '../etiqueta.js';
 import { fazerBackup, listarBackups } from '../tarefas.js';
 import * as ML from '../mercadolivre.js';
 import * as TT from '../tiktokshop.js';
+import { atualizarPrecosCanais } from '../preco-automatico.js';
 import { gerarCaptcha, exigirCaptcha, turnstileAtivo } from '../captcha.js';
 
 const reais = (v) => {
@@ -156,7 +157,20 @@ export function rotasAdmin(r) {
     db.prepare(`UPDATE produtos SET slug = ?, ${CAMPOS.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`).run(slug, ...CAMPOS.map((c) => d[c]), atual.id);
     if (ML.mlConectado()) ML.definirVinculos(atual.id, ML.idsDoProduto(d.ml_item_id));
     if (d.ml_item_id && (d.estoque !== atual.estoque || d.ml_item_id !== atual.ml_item_id)) sincronizarML([atual.id]);
-    sendJson(res, 200, produtoAdmin(db.prepare('SELECT * FROM produtos WHERE id = ?').get(atual.id)));
+    const salvo = db.prepare('SELECT * FROM produtos WHERE id = ?').get(atual.id);
+    // Preço mudou: atualiza os canais vinculados (TikTok e ML), cada um com a
+    // trava de sincronia (ver src/preco-automatico.js). Falha/divergência num
+    // canal não desfaz o salvamento nem bloqueia o outro; o resultado por
+    // canal volta em `preco_canais` para a ficha mostrar. Preço inalterado:
+    // nenhum canal é chamado, como antes.
+    let precoCanais = [];
+    if (d.preco_cents !== atual.preco_cents) {
+      const canais = [];
+      if (salvo.tiktok_item_id) canais.push({ canal: 'tiktok', rotulo: 'TikTok', executar: () => TT.atualizarPrecoProdutoTikTok(salvo, atual) });
+      if (salvo.ml_item_id) canais.push({ canal: 'ml', rotulo: 'ML', executar: () => ML.atualizarPrecoProdutoML(salvo, atual) });
+      precoCanais = await atualizarPrecosCanais({ precoAntigoCents: atual.preco_cents, precoNovoCents: d.preco_cents, canais });
+    }
+    sendJson(res, 200, { ...produtoAdmin(salvo), preco_canais: precoCanais });
   });
 
   r.delete('/api/admin/produtos/:id', (req, res, { params }) => {
