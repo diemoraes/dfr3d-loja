@@ -450,10 +450,10 @@
         </div>
         <div class="campo"><label for="p-ml">Anúncio no Mercado Livre <span class="suave">(opcional — sincroniza o estoque)</span></label>
           <div class="copiar"><input id="p-ml" value="${esc(p.ml_item_id)}" placeholder="MLB1234567890, MLB0987654321"><button type="button" class="btn pequeno contorno" id="ver-ml"><span>Verificar</span></button></div>
-          <div class="ajuda" id="ml-info">Só sincroniza produtos com estoque controlado (não "sob demanda"). Um código por cor, separados por vírgula. Códigos de qualquer conta conectada; ao salvar, códigos novos são atribuídos à conta principal.</div></div>
+          <div class="ajuda" id="ml-info">Sincroniza o estoque (produtos com estoque controlado) e, ao mudar o preço, atualiza o anúncio se ele estiver em sincronia com a regra — preço ajustado à mão no ML não é sobrescrito. Um código por cor, separados por vírgula. Códigos de qualquer conta conectada; ao salvar, códigos novos são atribuídos à conta principal.</div></div>
         <div class="campo"><label for="p-tiktok">Produto no TikTok Shop <span class="suave">(opcional — vínculo para a sincronização)</span></label>
           <div class="copiar"><input id="p-tiktok" value="${esc(p.tiktok_item_id || '')}" placeholder="Ex.: 1729384756102938475"><button type="button" class="btn pequeno contorno" id="ver-tiktok"><span>Verificar</span></button></div>
-          <div class="ajuda" id="tiktok-info">Código numérico do produto no TikTok Shop. Produtos importados do TikTok já vêm vinculados.</div>
+          <div class="ajuda" id="tiktok-info">Código numérico do produto no TikTok Shop. Produtos importados do TikTok já vêm vinculados. Ao mudar o preço, o TikTok atualiza sozinho se estiver em sincronia com a regra — preço ajustado à mão lá não é sobrescrito.</div>
           ${novo ? '' : p.tiktok_item_id
               ? '<div class="acoes-gaveta"><button type="button" class="btn pequeno contorno" id="sincronizar-tiktok"><span>🔄 Sincronizar com TikTok</span></button></div>'
               : '<div class="acoes-gaveta"><button type="button" class="btn pequeno contorno" id="publicar-tiktok"><span>🎵 Publicar no TikTok</span></button></div>'}</div>
@@ -461,6 +461,7 @@
           <label class="toggle"><input type="checkbox" id="p-ativo" ${p.ativo ? 'checked' : ''}> À venda na loja</label>
           <label class="toggle"><input type="checkbox" id="p-dest" ${p.destaque ? 'checked' : ''}> Destaque na página inicial</label>
         </div>
+        <div class="ajuda" id="preco-canais-info"></div>
         <div class="acoes-gaveta">
           <button class="btn"><span>${novo ? 'Criar e adicionar fotos' : 'Salvar'}</span></button>
           ${novo ? '' : `<a class="btn contorno" href="/produto/${esc(p.slug)}" target="_blank"><span>Ver na loja ↗</span></a><button type="button" class="link-btn" id="excluir" style="margin-left:auto">Excluir produto</button>`}
@@ -518,7 +519,14 @@
         const salvo = await api(novo ? '/api/admin/produtos' : '/api/admin/produtos/' + p.id, { method: novo ? 'POST' : 'PUT', body: corpo });
         toast(novo ? 'Produto criado! Agora adicione as fotos.' : 'Produto salvo.');
         produtos();
-        if (novo) editarProduto(salvo); else fecharGaveta();
+        if (novo) editarProduto(salvo);
+        else if (salvo.preco_canais?.length) {
+          // Preço mudou: mostra o resultado por canal na ficha (não fecha a
+          // gaveta, para dar tempo de ler o que foi atualizado/pulado/falho)
+          const icone = { atualizado: '✔', parcial: '⚠', pulado: '⏭', erro: '✖' };
+          $('#preco-canais-info').innerHTML = '<strong>Preço nos canais:</strong><br>' + salvo.preco_canais
+            .map((c) => `${icone[c.status] || '•'} ${esc(c.rotulo)}${c.preco_cents ? ` ${brl(c.preco_cents)}` : ''} — ${esc(c.mensagem || c.status)}`).join('<br>');
+        } else fecharGaveta();
       } catch (err) { toast(err.message); }
     };
     $('#excluir')?.addEventListener('click', async () => {
