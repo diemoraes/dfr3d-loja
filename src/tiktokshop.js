@@ -292,6 +292,7 @@ export function produtoParaLoja(d) {
     variacao_rotulo: rotulo,
     personalizacao: '',
     personalizacao_max: 20,
+    personalizacao_campos: '[]',
     ml_item_id: '',
     tiktok_item_id: String(d.id),
     promo_pct: 0,
