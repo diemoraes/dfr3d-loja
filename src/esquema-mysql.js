@@ -27,6 +27,7 @@ export const TABELAS_MYSQL = [
     variacao_rotulo VARCHAR(60) NOT NULL DEFAULT 'Tamanho',
     personalizacao ${V(100)},
     personalizacao_max INT DEFAULT 20,
+    personalizacao_campos TEXT, -- JSON [{rotulo, max, obrigatorio}]
     ml_item_id TEXT, -- 1 ou mais códigos MLB separados por vírgula (cores e tamanhos do mesmo produto importados juntos; até 30 códigos)
     tiktok_item_id TEXT, -- código do produto no TikTok Shop
     promo_pct INT DEFAULT 0,
