@@ -405,7 +405,7 @@
 
   function editarProduto(p) {
     const novo = !p;
-    p = p || { variacoes: [], variacao_rotulo: 'Tamanho', personalizacao: '', personalizacao_max: 20, ml_item_id: '', tiktok_item_id: '', nome: '', descricao: '', categoria: '', preco_cents: null, estoque: null, sob_demanda: true, prazo_dias: 3, cores_texto: '', peso_g: 200, largura_cm: 15, altura_cm: 10, comprimento_cm: 15, ativo: true, destaque: false, imagens: [], arquivos_imagens: [] };
+    p = p || { variacoes: [], variacao_rotulo: 'Tamanho', personalizacao: '', personalizacao_max: 20, personalizacao_campos: [], ml_item_id: '', tiktok_item_id: '', nome: '', descricao: '', categoria: '', preco_cents: null, estoque: null, sob_demanda: true, prazo_dias: 3, cores_texto: '', peso_g: 200, largura_cm: 15, altura_cm: 10, comprimento_cm: 15, ativo: true, destaque: false, imagens: [], arquivos_imagens: [] };
     abrirGaveta(`
       <span class="etiqueta">${novo ? 'Novo produto' : 'Editar produto'}</span><h2>${esc(p.nome || 'Novo produto')}</h2>
       ${novo ? '' : `<label>Fotos <span class="suave">(a primeira é a capa · clique na ★ para trocar)</span></label>
@@ -426,15 +426,15 @@
           <div class="campo"><label for="p-promo-ate">Promoção válida até</label><input id="p-promo-ate" type="date" value="${esc(p.promo_ate_config || '')}"></div>
           <div class="campo"><label class="suave">&nbsp;</label><div class="ajuda" style="margin-top:.7rem">${p.promo_pct ? `Em promoção agora: <strong style="color:#4ade80">-${p.promo_pct}%</strong>` : 'Aparece em “Promoções” com o preço riscado.'}</div></div>
         </div>
-        <details class="caixa" style="padding:1rem;margin-bottom:1rem" ${p.variacoes.length || p.personalizacao ? 'open' : ''}>
+        <details class="caixa" style="padding:1rem;margin-bottom:1rem" ${p.variacoes.length || p.personalizacao || p.personalizacao_campos?.length ? 'open' : ''}>
           <summary style="cursor:pointer;font-weight:600">Opções com preço diferente e personalização</summary>
           <div class="campo" style="margin-top:1rem"><label for="p-var-rot">Nome da opção</label><input id="p-var-rot" value="${esc(p.variacao_rotulo)}" placeholder="Tamanho, Modelo, Kit…"></div>
           <div id="variacoes">${(p.variacoes_brutas || p.variacoes).map((v) => linhaVariacao(v.nome, reaisTexto(v.preco_cents))).join('')}</div>
           <button type="button" class="link-btn" id="add-var">+ adicionar opção (ex.: P / M / G)</button>
           <p class="ajuda">Com opções cadastradas, o preço de cada uma substitui o preço acima.</p>
-          <div class="linha-campos" style="margin-top:1rem">
-            <div class="campo"><label for="p-pers">Campo de personalização <span class="suave">(opcional)</span></label><input id="p-pers" value="${esc(p.personalizacao)}" placeholder="Ex.: Nome no chaveiro"></div>
-            <div class="campo"><label for="p-pers-max">Máx. de caracteres</label><input id="p-pers-max" type="number" min="1" max="200" value="${p.personalizacao_max}"></div>
+          <div style="margin-top:1rem"><label>Campos de personalização <span class="suave">(opcional — o cliente preenche na ficha; ex.: Nome, Telefone)</span></label>
+            <div id="pers-campos">${(p.personalizacao_campos || []).map((c) => linhaPers(c)).join('')}</div>
+            <button type="button" class="link-btn" id="add-pers">+ adicionar campo de personalização</button>
           </div>
         </details>
         <div class="linha-campos">
@@ -469,6 +469,8 @@
       </form>`);
 
     $('#add-var').onclick = () => { $('#variacoes').insertAdjacentHTML('beforeend', linhaVariacao('', '')); $('#variacoes .var:last-child input').focus(); };
+    $('#add-pers').onclick = () => { $('#pers-campos').insertAdjacentHTML('beforeend', linhaPers({ rotulo: '', max: 20, obrigatorio: true })); $('#pers-campos .pers:last-child input').focus(); };
+    $('#pers-campos').onclick = (e) => { const b = e.target.closest('[data-rm-pers]'); if (b) b.closest('.pers').remove(); };
     $('#variacoes').onclick = (e) => { const b = e.target.closest('[data-rm]'); if (b) b.closest('.var').remove(); };
     $('#ver-ml').onclick = async () => {
       const ids = $('#p-ml').value.split(',').map((x) => x.trim()).filter(Boolean); if (!ids.length) return;
@@ -512,7 +514,8 @@
         peso_g: $('#p-peso').value, largura_cm: $('#p-larg').value, altura_cm: $('#p-alt').value, comprimento_cm: $('#p-comp').value,
         ativo: $('#p-ativo').checked, destaque: $('#p-dest').checked,
         promo_pct: $('#p-promo').value, promo_ate: $('#p-promo-ate').value,
-        variacao_rotulo: $('#p-var-rot').value, personalizacao: $('#p-pers').value, personalizacao_max: $('#p-pers-max').value, ml_item_id: $('#p-ml').value, tiktok_item_id: $('#p-tiktok').value,
+        variacao_rotulo: $('#p-var-rot').value,
+        personalizacao_campos: [...document.querySelectorAll('#pers-campos .pers')].map((l) => ({ rotulo: l.querySelector('[name=pr]').value, max: l.querySelector('[name=pm]').value, obrigatorio: l.querySelector('[name=po]').checked })).filter((c) => c.rotulo.trim()), ml_item_id: $('#p-ml').value, tiktok_item_id: $('#p-tiktok').value,
         variacoes: [...document.querySelectorAll('#variacoes .var')].map((l) => ({ nome: l.querySelector('[name=vn]').value, preco: l.querySelector('[name=vp]').value })).filter((v) => v.nome.trim()),
       };
       try {
@@ -550,6 +553,13 @@
       const atual = await api(`/api/admin/produtos/${p.id}/imagens`, { method: 'PUT', body: { imagens: lista } });
       editarProduto(atual); produtos();
     });
+  }
+
+  function linhaPers(c) {
+    return `<div class="pers linha-campos" style="--cols:4;align-items:end;margin-top:.5rem"><div class="campo" style="margin:0"><input name="pr" value="${esc(c.rotulo)}" placeholder="Ex.: Nome do pet"></div>
+      <div class="campo" style="margin:0"><input name="pm" type="number" min="1" max="200" value="${c.max || 20}" title="Máx. de caracteres"></div>
+      <label class="toggle" style="margin:0"><input type="checkbox" name="po" ${c.obrigatorio === false ? '' : 'checked'}> obrigatório</label>
+      <div><button type="button" class="link-btn" data-rm-pers>remover</button></div></div>`;
   }
 
   function linhaVariacao(nome, preco) {

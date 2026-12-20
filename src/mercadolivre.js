@@ -481,6 +481,7 @@ export function anuncioParaProduto(it, descricao = '', nomeCategoria = '') {
     variacao_rotulo: rotulo,
     personalizacao: '',
     personalizacao_max: 20,
+    personalizacao_campos: '[]',
     ml_item_id: it.id,
     promo_pct: 0,
     promo_ate: '',

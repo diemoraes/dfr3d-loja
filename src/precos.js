@@ -1,6 +1,6 @@
 // Cálculo do carrinho no servidor: itens, variações, cupom, desconto no Pix e frete
 import { config } from './config.js';
-import { db, lerJson, promoAtiva, aplicarPromo } from './db.js';
+import { db, lerJson, promoAtiva, aplicarPromo, camposPersonalizacao } from './db.js';
 import { HttpError, exigir, limpar } from './http.js';
 
 /** Valida os itens que vieram do navegador. O preço SEMPRE vem do banco. */
@@ -29,17 +29,25 @@ export function carregarItens(itensCliente) {
       variacao = v.nome;
     }
 
-    let personalizacao = '';
-    if (produto.personalizacao) {
-      personalizacao = limpar(i.personalizacao, produto.personalizacao_max || 20);
-      exigir(personalizacao, `Preencha "${produto.personalizacao}" de ${produto.nome}.`);
-    }
+    // Personalização: N campos configuráveis; carrinho antigo manda só a string legada,
+    // que vale como valor do primeiro campo.
+    const campos = camposPersonalizacao(produto);
+    const enviados = Array.isArray(i.personalizacoes) ? i.personalizacoes : [];
+    const personalizacoes = campos.map((campo, idx) => {
+      const bruto = enviados[idx]?.valor ?? (idx === 0 ? i.personalizacao : '');
+      const valor = limpar(bruto, campo.max);
+      if (campo.obrigatorio) exigir(valor, `Preencha "${campo.rotulo}" de ${produto.nome}.`);
+      return { rotulo: campo.rotulo, valor };
+    }).filter((c) => c.valor);
+    const personalizacao = personalizacoes.length === 1 && campos.length === 1
+      ? personalizacoes[0].valor
+      : personalizacoes.map((c) => `${c.rotulo}: ${c.valor}`).join(' · ');
 
     totaisPorProduto[produto.id] = (totaisPorProduto[produto.id] || 0) + quantidade;
     if (produto.estoque !== null && produto.estoque < totaisPorProduto[produto.id]) {
       throw new HttpError(400, produto.estoque > 0 ? `Só temos ${produto.estoque} unidade(s) de ${produto.nome}.` : `${produto.nome} esgotou.`);
     }
-    return { produto, quantidade, cor, variacao, personalizacao, preco_cents: preco };
+    return { produto, quantidade, cor, variacao, personalizacao, personalizacoes, preco_cents: preco };
   });
   return itens;
 }

@@ -20,13 +20,14 @@ const DFR = (() => {
   }
 
   // ---------- Carrinho (fica no navegador do cliente) ----------
-  const mesmoItem = (a, b) => a.produto_id === b.produto_id && a.cor === b.cor && a.variacao === b.variacao && a.personalizacao === b.personalizacao;
+  const mesmoItem = (a, b) => a.produto_id === b.produto_id && a.cor === b.cor && a.variacao === b.variacao && a.personalizacao === b.personalizacao
+    && JSON.stringify(a.personalizacoes || []) === JSON.stringify(b.personalizacoes || []);
   const carrinho = {
     ler() { try { return JSON.parse(armazenar.ler(CHAVE)) || []; } catch { return []; } },
     salvar(itens) { armazenar.gravar(CHAVE, JSON.stringify(itens)); atualizarContador(); },
-    adicionar(produto, { quantidade = 1, cor = '', variacao = '', personalizacao = '', preco_cents }) {
+    adicionar(produto, { quantidade = 1, cor = '', variacao = '', personalizacao = '', personalizacoes = [], preco_cents }) {
       const itens = carrinho.ler();
-      const novo = { produto_id: produto.id, slug: produto.slug, nome: produto.nome, preco_cents, imagem: produto.imagens[0] || '', cor, variacao, personalizacao, quantidade };
+      const novo = { produto_id: produto.id, slug: produto.slug, nome: produto.nome, preco_cents, imagem: produto.imagens[0] || '', cor, variacao, personalizacao, personalizacoes, quantidade };
       const existente = itens.find((i) => mesmoItem(i, novo));
       if (existente) existente.quantidade += quantidade; else itens.push(novo);
       carrinho.salvar(itens);
@@ -39,7 +40,7 @@ const DFR = (() => {
     limpar() { carrinho.salvar([]); },
     quantidade() { return carrinho.ler().reduce((s, i) => s + i.quantidade, 0); },
     subtotal() { return carrinho.ler().reduce((s, i) => s + i.preco_cents * i.quantidade, 0); },
-    paraApi() { return carrinho.ler().map(({ produto_id, quantidade, cor, variacao, personalizacao }) => ({ produto_id, quantidade, cor, variacao, personalizacao })); },
+    paraApi() { return carrinho.ler().map(({ produto_id, quantidade, cor, variacao, personalizacao, personalizacoes }) => ({ produto_id, quantidade, cor, variacao, personalizacao, personalizacoes: personalizacoes || [] })); },
   };
   const detalhesItem = (i) => [i.variacao, i.cor, i.personalizacao && `“${i.personalizacao}”`].filter(Boolean).map(esc).join(' · ');
 

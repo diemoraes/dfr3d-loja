@@ -223,6 +223,7 @@ adicionarColuna('produtos', 'variacoes', "TEXT DEFAULT '[]'");          // [{nom
 adicionarColuna('produtos', 'variacao_rotulo', "TEXT DEFAULT 'Tamanho'");
 adicionarColuna('produtos', 'personalizacao', "TEXT DEFAULT ''");       // rótulo, ex.: "Nome no chaveiro"
 adicionarColuna('produtos', 'personalizacao_max', 'INTEGER DEFAULT 20');
+adicionarColuna('produtos', 'personalizacao_campos', "TEXT DEFAULT '[]'"); // JSON [{rotulo, max, obrigatorio}]
 adicionarColuna('produtos', 'ml_item_id', "TEXT DEFAULT ''");
 adicionarColuna('produtos', 'tiktok_item_id', "TEXT DEFAULT ''");       // código do produto no TikTok Shop
 adicionarColuna('produtos', 'promo_pct', 'INTEGER DEFAULT 0');           // % de desconto da promoção
@@ -253,7 +254,11 @@ if (ehMysql) {
   const colTikTok = db.prepare(
     "SELECT COUNT(*) n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'produtos' AND COLUMN_NAME = 'tiktok_item_id'"
   ).get();
-  if (!colTikTok.n) db.exec("ALTER TABLE produtos ADD COLUMN tiktok_item_id TEXT");  
+  if (!colTikTok.n) db.exec("ALTER TABLE produtos ADD COLUMN tiktok_item_id TEXT");
+  const colPers = db.prepare(
+    "SELECT COUNT(*) n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'produtos' AND COLUMN_NAME = 'personalizacao_campos'"
+  ).get();
+  if (!colPers.n) db.exec("ALTER TABLE produtos ADD COLUMN personalizacao_campos TEXT");
 }
 
 // ---------- Primeira vez no MySQL: copia os dados do SQLite antigo (se existir) ----------
@@ -353,6 +358,18 @@ export function ranking() {
   return r;
 }
 
+/** Campos de personalização do produto: lista nova (JSON) ou o campo único legado como lista de 1. */
+export function camposPersonalizacao(p) {
+  const campos = lerJson(p?.personalizacao_campos)
+    .filter((c) => c && String(c.rotulo || '').trim())
+    .slice(0, 6)
+    .map((c) => ({ rotulo: String(c.rotulo).trim().slice(0, 60),
+      max: Math.min(Math.max(Math.floor(Number(c.max) || 20), 1), 200),
+      obrigatorio: c.obrigatorio !== false }));
+  if (campos.length) return campos;
+  return p?.personalizacao ? [{ rotulo: p.personalizacao, max: p.personalizacao_max || 20, obrigatorio: true }] : [];
+}
+
 export function produtoPublico(p, vendidos = null) {
   if (!p) return null;
   const pct = promoAtiva(p);
@@ -377,6 +394,7 @@ export function produtoPublico(p, vendidos = null) {
     variacao_rotulo: p.variacao_rotulo || 'Tamanho',
     personalizacao: p.personalizacao || '',
     personalizacao_max: p.personalizacao_max || 20,
+    personalizacao_campos: camposPersonalizacao(p),
     sob_demanda: p.estoque === null,
     disponivel: p.ativo === 1 && (p.estoque === null || p.estoque > 0),
     estoque: p.estoque,

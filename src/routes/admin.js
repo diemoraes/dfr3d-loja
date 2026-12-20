@@ -45,6 +45,13 @@ function dadosProduto(b) {
   exigir(new Set(mlIds).size === mlIds.length, 'Há códigos do Mercado Livre repetidos.');
   exigir(mlIds.every((id) => /^MLB\d+$/.test(id)), 'Código do anúncio do Mercado Livre inválido (ex.: MLB1234567890). Use um ou mais códigos separados por vírgula.');
   const mlId = mlIds.join(',');
+  const persCampos = (Array.isArray(b.personalizacao_campos) ? b.personalizacao_campos : [])
+    .map((c) => ({ rotulo: limpar(c?.rotulo, 60),
+      max: Math.min(Math.max(Math.floor(Number(c?.max) || 20), 1), 200),
+      obrigatorio: c?.obrigatorio !== false }))
+    .filter((c) => c.rotulo);
+  exigir(persCampos.length <= 6, 'No máximo 6 campos de personalização por produto.');
+  exigir(new Set(persCampos.map((c) => c.rotulo)).size === persCampos.length, 'Há campos de personalização com o mesmo rótulo.');
   const tiktokId = limpar(b.tiktok_item_id, 30).trim();
   exigir(!tiktokId || /^\d+$/.test(tiktokId), 'Código do produto no TikTok Shop inválido (só números).');
   return {
@@ -63,8 +70,10 @@ function dadosProduto(b) {
     destaque: b.destaque ? 1 : 0,
     variacoes: JSON.stringify(variacoes),
     variacao_rotulo: limpar(b.variacao_rotulo, 30) || 'Tamanho',
-    personalizacao: limpar(b.personalizacao, 60),
-    personalizacao_max: Math.min(Math.max(Math.floor(Number(b.personalizacao_max) || 20), 1), 200),
+    // Legado sincronizado com o 1º campo (leituras antigas); a lista é a fonte da verdade.
+    personalizacao: persCampos[0]?.rotulo || limpar(b.personalizacao, 60),
+    personalizacao_max: persCampos[0]?.max || Math.min(Math.max(Math.floor(Number(b.personalizacao_max) || 20), 1), 200),
+    personalizacao_campos: JSON.stringify(persCampos),
     ml_item_id: mlId,
     tiktok_item_id: tiktokId,
     promo_pct: Math.min(Math.max(Math.floor(Number(b.promo_pct) || 0), 0), 90),
@@ -72,7 +81,7 @@ function dadosProduto(b) {
   };
 }
 const CAMPOS = ['nome', 'descricao', 'categoria', 'preco_cents', 'estoque', 'prazo_dias', 'cores', 'peso_g', 'largura_cm', 'altura_cm', 'comprimento_cm',
-  'ativo', 'destaque', 'variacoes', 'variacao_rotulo', 'personalizacao', 'personalizacao_max', 'ml_item_id', 'tiktok_item_id', 'promo_pct', 'promo_ate'];
+  'ativo', 'destaque', 'variacoes', 'variacao_rotulo', 'personalizacao', 'personalizacao_max', 'personalizacao_campos', 'ml_item_id', 'tiktok_item_id', 'promo_pct', 'promo_ate'];
 
 function slugUnico(base, ignorarId = 0) {
   let slug = slugify(base), n = 2;

@@ -218,7 +218,7 @@ export function rotasPublicas(r) {
 
     const itensPedido = itens.map((i) => ({
       produto_id: i.produto.id, nome: i.produto.nome, slug: i.produto.slug,
-      cor: i.cor, variacao: i.variacao, personalizacao: i.personalizacao,
+      cor: i.cor, variacao: i.variacao, personalizacao: i.personalizacao, personalizacoes: i.personalizacoes,
       quantidade: i.quantidade, preco_cents: i.preco_cents,
       imagem: lerJson(i.produto.imagens)[0] ? `/uploads/${lerJson(i.produto.imagens)[0]}` : '',
     }));
