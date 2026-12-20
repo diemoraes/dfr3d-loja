@@ -49,7 +49,7 @@
           <form id="form-comprar">
             ${temVar ? `<div class="campo"><label>${esc(p.variacao_rotulo)}</label><div class="cores">${p.variacoes.map((v, i) => `<label><input type="radio" name="variacao" value="${esc(v.nome)}" data-preco="${v.preco_cents}" data-original="${v.preco_original_cents}" ${i === 0 ? 'checked' : ''}><span>${esc(v.nome)} <small class="suave">${brl(v.preco_cents)}</small></span></label>`).join('')}</div></div>` : ''}
             ${p.cores.length ? `<div class="campo"><label>Cor</label><div class="cores">${p.cores.map((c, i) => `<label><input type="radio" name="cor" value="${esc(c)}" ${i === 0 ? 'checked' : ''}><span>${esc(c)}</span></label>`).join('')}</div></div>` : ''}
-            ${p.personalizacao ? `<div class="campo"><label for="personalizacao">${esc(p.personalizacao)}</label><input id="personalizacao" maxlength="${p.personalizacao_max}" required placeholder="Até ${p.personalizacao_max} caracteres"><div class="ajuda">Confira bem a escrita: a peça é feita exatamente como você digitar.</div></div>` : ''}
+            ${(p.personalizacao_campos || []).map((c, i) => `<div class="campo"><label for="personalizacao-${i}">${esc(c.rotulo)}${c.obrigatorio ? '' : ' <span class="suave">(opcional)</span>'}</label><input id="personalizacao-${i}" class="personalizacao-campo" maxlength="${c.max}" ${c.obrigatorio ? 'required' : ''} placeholder="Até ${c.max} caracteres">${i === 0 ? '<div class="ajuda">Confira bem a escrita: a peça é feita exatamente como você digitar.</div>' : ''}</div>`).join('')}
             <div class="campo" style="display:flex;gap:1rem;align-items:end;flex-wrap:wrap">
               <div><label for="qtd">Quantidade</label>
                 <div class="qtd"><button type="button" data-d="-1" aria-label="Diminuir">−</button><input id="qtd" type="number" min="1" max="${p.estoque ?? 100}" value="1" inputmode="numeric"><button type="button" data-d="1" aria-label="Aumentar">+</button></div>
@@ -95,11 +95,15 @@
     }));
     document.getElementById('form-comprar').addEventListener('submit', (e) => {
       e.preventDefault();
-      const personalizacao = document.getElementById('personalizacao')?.value.trim() || '';
-      if (p.personalizacao && !personalizacao) { DFR.toast(`Preencha: ${esc(p.personalizacao)}`); return document.getElementById('personalizacao').focus(); }
+      const camposPers = p.personalizacao_campos || [];
+      const personalizacoes = camposPers.map((c, i) => ({ rotulo: c.rotulo, valor: document.getElementById('personalizacao-' + i)?.value.trim() || '' }));
+      const faltando = camposPers.findIndex((c, i) => c.obrigatorio && !personalizacoes[i].valor);
+      if (faltando >= 0) { DFR.toast(`Preencha: ${esc(camposPers[faltando].rotulo)}`); return document.getElementById('personalizacao-' + faltando).focus(); }
+      const personalizacao = personalizacoes.length === 1 ? personalizacoes[0].valor
+        : personalizacoes.filter((c) => c.valor).map((c) => `${c.rotulo}: ${c.valor}`).join(' · ');
       const quantidade = Math.max(1, Math.floor(Number(qtd.value) || 1));
       DFR.carrinho.adicionar(p, {
-        quantidade, preco_cents: preco, personalizacao,
+        quantidade, preco_cents: preco, personalizacao, personalizacoes,
         cor: el.querySelector('input[name=cor]:checked')?.value || '',
         variacao: el.querySelector('input[name=variacao]:checked')?.value || '',
       });
