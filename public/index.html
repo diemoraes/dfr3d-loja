@@ -83,7 +83,7 @@
       document.getElementById('h-sub').textContent = `Do Filamento ao Resultado. ${h.subtitulo}`;
     document.getElementById('selos').innerHTML = h.selos.map((s, i) => `<div><span class="ic">${ICONES[i % ICONES.length]}</span><div><strong>${esc(s.titulo)}</strong><span>${esc(s.texto)}</span></div></div>`).join('');
 
-    const todos = [...v.destaques, ...v.promocoes, ...v.mais_vendidos, ...v.novidades];
+    const todos = [...v.destaques, ...v.promocoes, ...v.mais_vendidos, ...(v.personalizados || []), ...v.novidades];
     const banner = todos.find((p) => p.slug === h.produto_destaque);
     if (banner) {
       document.getElementById('h-destaque').innerHTML = `<a class="hero-produto" href="/produto/${esc(banner.slug)}">
@@ -94,6 +94,7 @@
 
     const html = secao('Destaques', 'da oficina', v.destaques, '/produtos')
       + secao('Promoções', 'imperdíveis', v.promocoes, '/produtos?promo=1')
+      + secao('Personalizados', 'sob medida', v.personalizados || [], '/produtos?categoria=Personalizados')
       + secao('Mais', 'vendidos', v.mais_vendidos, '/produtos?ordem=vendidos')
       + (v.mais_vendidos.length ? '' : secao('Chegou', 'agora', v.novidades, '/produtos?ordem=novos'));
     document.getElementById('secoes').innerHTML = html || `<div class="container secao"><p class="suave">Novos produtos chegando em breve. Enquanto isso, faça sua <a href="/encomenda">encomenda</a>!</p></div>`;

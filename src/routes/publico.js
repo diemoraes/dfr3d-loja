@@ -147,7 +147,8 @@ export function rotasPublicas(r) {
     sendJson(res, 200, {
       destaques: disponiveis.filter((p) => p.destaque).slice(0, 8),
       promocoes: disponiveis.filter((p) => p.promo_pct > 0).sort((x, y) => y.promo_pct - x.promo_pct).slice(0, 8),
-      mais_vendidos: vendidos,
+mais_vendidos: vendidos,
+      personalizados: disponiveis.filter((p) => p.categoria === 'Personalizados').slice(0, 8),
       novidades: [...disponiveis].sort((x, y) => y.id - x.id).slice(0, 8),
       posts: postsPublicados(3),
     });
