@@ -31,15 +31,53 @@
       </select>
     </div>
   </div>
-  <div class="filtros" id="filtros" style="margin-bottom:1.6rem"></div>
+  <div class="filtros" id="filtros" style="margin-bottom:.8rem"></div>
+  <form class="filtro-preco" id="filtro-preco">
+    <span class="rotulo" id="rotulo-preco">Preço:</span>
+    <label for="faixa-preco" class="sr-only">Faixa de preço</label>
+    <select id="faixa-preco" aria-labelledby="rotulo-preco">
+      <option value="">Qualquer preço</option>
+      <option value="-30">Até R$ 30</option>
+      <option value="30-50">R$ 30 a R$ 50</option>
+      <option value="50-80">R$ 50 a R$ 80</option>
+      <option value="80-">Acima de R$ 80</option>
+      <option value="personalizada">Valor personalizado</option>
+    </select>
+    <label for="preco-min" class="sr-only">Preço mínimo em reais</label>
+    <input id="preco-min" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Mín. R$">
+    <span class="suave" aria-hidden="true">–</span>
+    <label for="preco-max" class="sr-only">Preço máximo em reais</label>
+    <input id="preco-max" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Máx. R$">
+    <button class="btn pequeno" type="submit"><span>Aplicar</span></button>
+    <button class="chip" type="button" id="limpar-preco" hidden>✕ Limpar preço</button>
+  </form>
   <div class="grade" id="lista"><p class="carregando">Carregando…</p></div>
 </main>
 <script>
   const { esc } = DFR;
   const p = new URLSearchParams(location.search);
-  const estado = { categoria: p.get('categoria') || '', busca: p.get('busca') || '', ordem: p.get('ordem') || 'relevancia', promo: p.get('promo') === '1' };
+  const precoValido = (v) => { const n = Number(String(v ?? '').replace(',', '.')); return v && Number.isFinite(n) && n >= 0 ? n : ''; };
+  const estado = { categoria: p.get('categoria') || '', busca: p.get('busca') || '', ordem: p.get('ordem') || 'relevancia', promo: p.get('promo') === '1', precoMin: precoValido(p.get('preco_min')), precoMax: precoValido(p.get('preco_max')) };
+  if (estado.precoMin !== '' && estado.precoMax !== '' && estado.precoMin > estado.precoMax) [estado.precoMin, estado.precoMax] = [estado.precoMax, estado.precoMin];
   document.getElementById('ordem').value = estado.ordem;
   document.getElementById('so-promo').checked = estado.promo;
+
+  const FAIXAS = { '-30': ['', 30], '30-50': [30, 50], '50-80': [50, 80], '80-': [80, ''] };
+  function sincronizarPreco() {
+    document.getElementById('preco-min').value = estado.precoMin;
+    document.getElementById('preco-max').value = estado.precoMax;
+    const faixa = Object.keys(FAIXAS).find((k) => FAIXAS[k][0] === estado.precoMin && FAIXAS[k][1] === estado.precoMax);
+    document.getElementById('faixa-preco').value = faixa || (estado.precoMin === '' && estado.precoMax === '' ? '' : 'personalizada');
+    document.getElementById('limpar-preco').hidden = estado.precoMin === '' && estado.precoMax === '';
+  }
+  const fmtPreco = (n) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  function rotuloPreco() {
+    if (estado.precoMin !== '' && estado.precoMax !== '') return `${fmtPreco(estado.precoMin)} a ${fmtPreco(estado.precoMax)}`;
+    if (estado.precoMax !== '') return `Até ${fmtPreco(estado.precoMax)}`;
+    if (estado.precoMin !== '') return `Acima de ${fmtPreco(estado.precoMin)}`;
+    return '';
+  }
+  sincronizarPreco();
 
   async function carregar() {
     const q = new URLSearchParams();
@@ -47,6 +85,8 @@
     if (estado.busca) q.set('busca', estado.busca);
     if (estado.ordem !== 'relevancia') q.set('ordem', estado.ordem);
     if (estado.promo) q.set('promo', '1');
+    if (estado.precoMin !== '') q.set('preco_min', estado.precoMin);
+    if (estado.precoMax !== '') q.set('preco_max', estado.precoMax);
     history.replaceState(null, '', '/produtos' + (q.toString() ? '?' + q : ''));
     document.getElementById('titulo').textContent = estado.busca ? `Resultados para “${estado.busca}”` : estado.promo && !estado.categoria ? 'Promoções' : estado.categoria || 'Produtos';
     document.title = `${document.getElementById('titulo').textContent} | DFR 3D Impressão`;
@@ -55,21 +95,36 @@
       document.getElementById('contagem').textContent = `${total} produto${total === 1 ? '' : 's'}`;
       document.getElementById('filtros').innerHTML = [
         estado.busca ? `<button class="chip ativo" data-limpar-busca>✕ ${esc(estado.busca)}</button>` : '',
+        rotuloPreco() ? `<button class="chip ativo" data-limpar-preco>✕ ${esc(rotuloPreco())}</button>` : '',
         ...(categorias.length ? ['', ...categorias].map((c) => `<button class="chip ${c === estado.categoria ? 'ativo' : ''}" data-cat="${esc(c)}">${c ? esc(c) : 'Todas as categorias'}</button>`) : []),
       ].join('');
       document.getElementById('lista').innerHTML = produtos.length ? produtos.map(DFR.cardProduto).join('')
-        : `<div class="vazio" style="grid-column:1/-1"><p class="suave">Nenhum produto encontrado${estado.busca ? ` para “${esc(estado.busca)}”` : ''}.</p><p class="suave">A gente pode imprimir sob medida!</p><a class="btn" href="/encomenda?ref=${encodeURIComponent(estado.busca)}"><span>Pedir sob encomenda</span></a></div>`;
+        : `<div class="vazio" style="grid-column:1/-1"><p class="suave">Nenhum produto encontrado${estado.busca ? ` para “${esc(estado.busca)}”` : ''}${rotuloPreco() ? ` na faixa de ${esc(rotuloPreco())}` : ''}.</p><p class="suave">A gente pode imprimir sob medida!</p><a class="btn" href="/encomenda?ref=${encodeURIComponent(estado.busca)}"><span>Pedir sob encomenda</span></a></div>`;
     } catch (e) {
       document.getElementById('lista').innerHTML = `<p class="aviso erro">${esc(e.message)}</p>`;
     }
   }
   document.getElementById('filtros').addEventListener('click', (e) => {
     if (e.target.closest('[data-limpar-busca]')) { estado.busca = ''; document.getElementById('campo-busca').value = ''; return carregar(); }
+    if (e.target.closest('[data-limpar-preco]')) { estado.precoMin = ''; estado.precoMax = ''; sincronizarPreco(); return carregar(); }
     const b = e.target.closest('[data-cat]'); if (!b) return;
     estado.categoria = b.dataset.cat; carregar();
   });
   document.getElementById('ordem').addEventListener('change', (e) => { estado.ordem = e.target.value; carregar(); });
   document.getElementById('so-promo').addEventListener('change', (e) => { estado.promo = e.target.checked; carregar(); });
+  document.getElementById('faixa-preco').addEventListener('change', (e) => {
+    if (e.target.value === 'personalizada') { document.getElementById('preco-min').focus(); return; }
+    [estado.precoMin, estado.precoMax] = FAIXAS[e.target.value] || ['', ''];
+    sincronizarPreco(); carregar();
+  });
+  document.getElementById('filtro-preco').addEventListener('submit', (e) => {
+    e.preventDefault();
+    estado.precoMin = precoValido(document.getElementById('preco-min').value);
+    estado.precoMax = precoValido(document.getElementById('preco-max').value);
+    if (estado.precoMin !== '' && estado.precoMax !== '' && estado.precoMin > estado.precoMax) [estado.precoMin, estado.precoMax] = [estado.precoMax, estado.precoMin];
+    sincronizarPreco(); carregar();
+  });
+  document.getElementById('limpar-preco').addEventListener('click', () => { estado.precoMin = ''; estado.precoMax = ''; sincronizarPreco(); carregar(); });
   carregar();
 </script>
 </body>
