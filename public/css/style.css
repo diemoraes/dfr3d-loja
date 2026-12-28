@@ -112,6 +112,11 @@ h3 { font-size: 1.15rem; }
 .chip { background: var(--painel); border: 1px solid var(--linha); color: var(--suave); border-radius: 999px; padding: .4rem 1rem; cursor: pointer; font: inherit; font-size: .9rem; }
 .chip.ativo, .chip:hover { color: #fff; border-color: var(--vermelho); }
 .chip.ativo { background: var(--vermelho); }
+.filtro-preco { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin-bottom: 1.6rem; }
+.filtro-preco .rotulo { font-size: .9rem; color: var(--suave); font-weight: 500; }
+.filtro-preco select, .filtro-preco input { width: auto; padding: .45rem .7rem; font-size: .9rem; border-radius: 999px; }
+.filtro-preco input { width: 7.5rem; }
+.filtro-preco .btn { padding: .45rem 1rem; font-size: .9rem; }
 
 /* ---------- Formulários ---------- */
 label { display: block; font-size: .88rem; color: #d4d4d8; margin-bottom: .35rem; font-weight: 500; }
