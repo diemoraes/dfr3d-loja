@@ -131,9 +131,20 @@ export function rotasPublicas(r) {
   r.get('/api/produtos', (req, res, { query }) => {
     const ordem = limpar(query.get('ordem'), 20) || 'relevancia';
     const limite = Math.min(Math.max(Number(query.get('limite')) || 200, 1), 200);
+    // Faixa de preço em reais na URL (?preco_min=20&preco_max=50, aceita vírgula); inválido/negativo é ignorado
+    const emCentavos = (v) => {
+      const n = Number(String(v ?? '').replace(',', '.'));
+      return v && Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : undefined;
+    };
+    let precoMinCents = emCentavos(query.get('preco_min'));
+    let precoMaxCents = emCentavos(query.get('preco_max'));
+    if (precoMinCents !== undefined && precoMaxCents !== undefined && precoMinCents > precoMaxCents) {
+      [precoMinCents, precoMaxCents] = [precoMaxCents, precoMinCents];
+    }
     const lista = filtrarProdutos({
       busca: limpar(query.get('busca'), 80), categoria: limpar(query.get('categoria'), 60),
       promo: query.get('promo') === '1', destaque: query.get('destaque') === '1', ordem,
+      precoMinCents, precoMaxCents,
     });
     const categorias = db.prepare("SELECT DISTINCT categoria FROM produtos WHERE ativo = 1 AND categoria != '' ORDER BY categoria").all().map((c) => c.categoria);
     sendJson(res, 200, { produtos: lista.slice(0, limite), total: lista.length, categorias });
