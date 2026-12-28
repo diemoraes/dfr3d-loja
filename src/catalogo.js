@@ -4,13 +4,16 @@ import { db, produtoPublico, ranking } from './db.js';
 export const normalizar = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
 /**
- * @param {{busca?, categoria?, promo?, destaque?, ordem?: 'relevancia'|'vendidos'|'menor'|'maior'|'novos'|'promo'}} f
+ * @param {{busca?, categoria?, promo?, destaque?, precoMinCents?, precoMaxCents?, ordem?: 'relevancia'|'vendidos'|'menor'|'maior'|'novos'|'promo'}} f
+ * precoMinCents/precoMaxCents filtram pelo preço vigente (com promoção, menor variação).
  */
 export function filtrarProdutos(f = {}) {
   const vendas = ranking();
   let lista = db.prepare('SELECT * FROM produtos WHERE ativo = 1').all().map((p) => ({ linha: p, pub: produtoPublico(p, vendas[p.id] || 0) }));
   if (f.categoria) lista = lista.filter((x) => x.pub.categoria === f.categoria);
   if (f.promo) lista = lista.filter((x) => x.pub.promo_pct > 0);
+  if (Number.isFinite(f.precoMinCents)) lista = lista.filter((x) => x.pub.preco_cents >= f.precoMinCents);
+  if (Number.isFinite(f.precoMaxCents)) lista = lista.filter((x) => x.pub.preco_cents <= f.precoMaxCents);
   if (f.destaque) lista = lista.filter((x) => x.pub.destaque);
 
   const termos = normalizar(f.busca).split(' ').filter((t) => t.length > 0);
