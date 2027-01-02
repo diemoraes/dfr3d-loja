@@ -39,7 +39,7 @@ export const TABELAS_MYSQL = [
   `CREATE TABLE IF NOT EXISTS clientes (
     id INT AUTO_INCREMENT PRIMARY KEY,
     google_sub VARCHAR(100) NULL UNIQUE,
-    email VARCHAR(190) NOT NULL UNIQUE,
+    email VARCHAR(190) NULL UNIQUE, -- opcional (cliente do PDV)
     nome VARCHAR(255) NOT NULL,
     foto ${V(500)},
     telefone ${V(20)}, cpf ${V(14)}, cep ${V(10)},

@@ -80,7 +80,11 @@ tbody tr:hover { background: var(--painel); }
 .card-pdv .mini-foto { width: 100%; height: auto; aspect-ratio: 1; }
 .card-pdv .nome { font-size: .9rem; line-height: 1.25; }
 .carrinho-pdv { position: sticky; top: 1rem; margin: 0; }
-.qtd-pdv { display: flex; align-items: center; gap: .4rem; margin-top: .3rem; }
+.pdv > * { min-width: 0; } /* itens do grid não estouram a largura da tela */
+.carrinho-pdv .item-carrinho { grid-template-columns: 56px minmax(0, 1fr) auto; gap: .7rem; }
+.carrinho-pdv .item-carrinho .mini { width: 56px; height: 56px; }
+.copiar .btn { white-space: nowrap; }
+.qtd-pdv { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .3rem; }
 .qtd-pdv .btn { padding: .15rem .55rem; min-width: 0; }
 .formas-pdv { display: flex; flex-wrap: wrap; gap: .4rem; }
 @media (max-width: 900px) {
@@ -123,4 +127,41 @@ tbody tr:hover { background: var(--painel); }
 @keyframes peca-sobe { 0% { transform: scaleY(.05); } 90% { transform: scaleY(1); } 100% { transform: scaleY(.05); } }
 @media (prefers-reduced-motion: reduce) {
   .anim-impressora *, .barra-prod span { animation: none !important; }
+}
+/* PDV no celular (/vendas) e app instalado no iPhone */
+.pagina-vendas { padding-top: env(safe-area-inset-top); }
+.barra-venda { display: none; }
+.cliente-escolhido { display: flex; justify-content: space-between; align-items: center; gap: .5rem; background: var(--painel); border: 1px solid var(--linha); border-radius: 10px; padding: .6rem .8rem; }
+.sugestoes-cliente { display: grid; gap: .2rem; margin-top: .3rem; }
+.sugestoes-cliente button { text-align: left; background: var(--painel); border: 1px solid var(--linha); border-radius: 8px; color: inherit; font: inherit; padding: .55rem .7rem; cursor: pointer; }
+.sugestoes-cliente button:hover { border-color: var(--vermelho); }
+.dica-app { margin: .6rem; position: relative; z-index: 70; display: flex; gap: .8rem; align-items: flex-start;
+  background: #1e3a8a; color: #e0e7ff; border-radius: 12px; padding: .8rem 1rem; font-size: .9rem; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+.dica-app button { background: none; border: 0; color: inherit; font-size: 1.4rem; line-height: 1; cursor: pointer; padding: 0 .2rem; }
+@media (max-width: 800px) {
+  .pagina-vendas .admin aside { position: fixed; top: auto; bottom: 0; left: 0; right: 0; z-index: 60; height: auto; flex-direction: row; flex-wrap: nowrap;
+    justify-content: space-around; gap: .2rem; padding: .35rem .4rem calc(.35rem + env(safe-area-inset-bottom)); border-right: 0; border-top: 1px solid var(--linha); }
+  .pagina-vendas .admin aside img, .pagina-vendas .admin aside .rodape-menu span { display: none; }
+  .pagina-vendas .admin aside button { flex: 1; justify-content: center; text-align: center; font-size: .82rem; padding: .6rem .3rem; }
+  .pagina-vendas .admin aside .rodape-menu { margin: 0; display: flex; gap: 0; }
+  .pagina-vendas .admin aside .rodape-menu a { font-size: .82rem; padding: .6rem .5rem; }
+  .pagina-vendas .admin .conteudo { padding: 1rem 1rem calc(150px + env(safe-area-inset-bottom)); }
+  .pagina-vendas .admin .cabecalho h1 { font-size: 1.5rem; }
+  .pagina-vendas .admin .cabecalho input[type=search] { width: 100% !important; }
+  .pagina-vendas input, .pagina-vendas select, .pagina-vendas textarea { font-size: 16px; } /* iPhone não dá zoom ao tocar */
+  .pagina-vendas .grade-pdv { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+  .pagina-vendas .card-pdv { padding: .55rem; }
+  .pagina-vendas .card-pdv .mini-foto { aspect-ratio: 4 / 3; }
+  .pagina-vendas .qtd-pdv .btn { padding: .45rem .85rem; }
+  .pagina-vendas .formas-pdv .btn { flex: 1 1 45%; justify-content: center; padding: .7rem .5rem; }
+  .pagina-vendas .carrinho-pdv { scroll-margin-top: calc(1rem + env(safe-area-inset-top)); }
+  .pagina-vendas .barra-venda { display: flex; position: fixed; left: .6rem; right: .6rem; bottom: calc(62px + env(safe-area-inset-bottom)); z-index: 55;
+    justify-content: space-between; align-items: center; gap: .8rem; background: var(--vermelho); color: #fff; border: 0; border-radius: 14px;
+    padding: .85rem 1rem; font: inherit; font-weight: 600; box-shadow: 0 10px 30px rgba(0,0,0,.5); cursor: pointer; }
+  .pagina-vendas .barra-venda[hidden], .pagina-vendas .barra-venda.carrinho-visivel { display: none; }
+  .pagina-vendas .gaveta { padding-top: calc(1.6rem + env(safe-area-inset-top)); padding-bottom: calc(1.6rem + env(safe-area-inset-bottom)); }
+  .pagina-vendas .gaveta .fechar { top: calc(1rem + env(safe-area-inset-top)); }
+  /* mais alto, acima das barras; escondido some de vez (a posição alta deixaria o toast à mostra) */
+  .pagina-vendas .toast { bottom: calc(130px + env(safe-area-inset-bottom)); opacity: 0; pointer-events: none; transition: transform .3s, opacity .3s; }
+  .pagina-vendas .toast.visivel { opacity: 1; pointer-events: auto; }
 }

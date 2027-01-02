@@ -1,0 +1,17 @@
+{
+  "name": "DFR 3D — PDV",
+  "short_name": "DFR PDV",
+  "description": "PDV e encomendas de revenda da DFR 3D Impressão",
+  "id": "/vendas",
+  "start_url": "/vendas",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#070708",
+  "theme_color": "#070708",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "/img/icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/img/favicon.png", "sizes": "256x256", "type": "image/png", "purpose": "any" }
+  ]
+}

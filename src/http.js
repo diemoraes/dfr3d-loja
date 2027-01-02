@@ -73,7 +73,7 @@ const MIME = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
   '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.gif': 'image/gif',
-  '.stl': 'model/stl', '.3mf': 'model/3mf', '.obj': 'model/obj', '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8',
+  '.webmanifest': 'application/manifest+json', '.stl': 'model/stl', '.3mf': 'model/3mf', '.obj': 'model/obj', '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8',
 };
 
 const COMPRESSIVEIS = new Set(['.html', '.css', '.js', '.json', '.svg', '.txt', '.xml']);
@@ -123,6 +123,16 @@ export function serveFile(req, res, baseDir, relPath, { cache = 'public, max-age
 // ---------- Validação ----------
 export const limpar = (v, max = 500) => (v ?? '').toString().trim().slice(0, max);
 export const soDigitos = (v) => (v ?? '').toString().replace(/\D/g, '');
+export function cpfValido(cpf) {
+  if (!/^\d{11}$/.test(cpf) || /^(\d)\1{10}$/.test(cpf)) return false;
+  for (const t of [9, 10]) {
+    let soma = 0;
+    for (let i = 0; i < t; i++) soma += Number(cpf[i]) * (t + 1 - i);
+    if (((soma * 10) % 11) % 10 !== Number(cpf[t])) return false;
+  }
+  return true;
+}
+
 export const emailValido = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e);
 
 /** Valor em reais digitado ("15,00", "R$ 1.234,50", 15.5) → centavos. NaN se inválido. */

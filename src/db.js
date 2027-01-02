@@ -143,7 +143,7 @@ CREATE TABLE IF NOT EXISTS avaliacoes (
 CREATE TABLE IF NOT EXISTS clientes (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
   google_sub   TEXT UNIQUE,
-  email        TEXT UNIQUE NOT NULL COLLATE NOCASE,
+  email        TEXT UNIQUE COLLATE NOCASE,   -- opcional (cliente cadastrado no balcão pode ter só WhatsApp)
   nome         TEXT NOT NULL,
   foto         TEXT DEFAULT '',
   telefone     TEXT DEFAULT '',
@@ -369,6 +369,21 @@ adicionarColuna('pedidos', 'insumos_usados', "TEXT DEFAULT '[]'");
 adicionarColuna('insumo_compras', 'fornecedor_id', 'INTEGER');       // sacolas do PDV [{insumo_id, quantidade}] (voltam se cancelar)
 if (!ehMysql) db.exec('CREATE INDEX IF NOT EXISTS idx_pedidos_cliente ON pedidos(cliente_id); CREATE INDEX IF NOT EXISTS idx_pedidos_email ON pedidos(cliente_email);');
 
+// E-mail do cliente virou opcional (cadastro no PDV só com nome e WhatsApp). O SQLite não altera NOT NULL:
+// recria a tabela com a mesma estrutura e copia os dados.
+if (!ehMysql && db.prepare('PRAGMA table_info(clientes)').all().find((c) => c.name === 'email')?.notnull) {
+  const sql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'clientes'").get().sql.replace(/(email\s+TEXT\s+UNIQUE)\s+NOT NULL/i, '$1');
+  db.exec('PRAGMA foreign_keys = OFF');
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.exec('ALTER TABLE clientes RENAME TO clientes_antigo');
+    db.exec(sql);
+    db.exec('INSERT INTO clientes SELECT * FROM clientes_antigo');
+    db.exec('DROP TABLE clientes_antigo');
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; } finally { db.exec('PRAGMA foreign_keys = ON'); }
+}
+
 // ml_item_id era VARCHAR(40) (1 código MLB); agora guarda vários, separados por vírgula, quando
 // a importação do Mercado Livre une anúncios que só mudam de cor num produto só.
 // Produtos com variações de tamanho e cor chegam a 18 códigos (2 tamanhos × 9 cores = 251
@@ -397,6 +412,8 @@ if (ehMysql) {
   adicionarColunaMysql('producao_cartoes', 'imprimindo_desde', 'DATETIME NULL');
   adicionarColunaMysql('pedidos', 'insumos_usados', 'TEXT');
   adicionarColunaMysql('insumo_compras', 'fornecedor_id', 'INT NULL');
+  const emailCliente = db.prepare("SELECT IS_NULLABLE n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'clientes' AND COLUMN_NAME = 'email'").get();
+  if (emailCliente?.n === 'NO') db.exec('ALTER TABLE clientes MODIFY email VARCHAR(190) NULL');
 }
 
 // ---------- Primeira vez no MySQL: copia os dados do SQLite antigo (se existir) ----------

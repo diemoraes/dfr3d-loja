@@ -1,8 +1,8 @@
 // PDV (venda no balcão) e encomendas de revenda da vendedora — página /vendas
 import { db, gerarCodigo, produtoPublico, registrarHistorico, reservarEstoque, lerJson, dataHoraLocal, STATUS_REVENDA } from '../db.js';
-import { sendJson, readJson, HttpError, limpar, soDigitos, exigir } from '../http.js';
+import { sendJson, readJson, HttpError, limpar, soDigitos, exigir, emailValido, cpfValido } from '../http.js';
 import { exigirUsuario, exigirAdmin } from '../auth.js';
-import { carregarItens, itensDoPedido, subtotalDe, precoRevenda } from '../precos.js';
+import { carregarItens, itensDoPedido, subtotalDe, precoRevenda, validarCupom, calcularTotais, descricaoCupom } from '../precos.js';
 import { emitir, eventos } from '../eventos.js';
 
 export const FORMAS_PDV = { dinheiro: 'Dinheiro', pix: 'Pix', credito: 'Cartão de crédito', debito: 'Cartão de débito' };
@@ -24,6 +24,34 @@ eventos.on('pedido:status', ({ pedido }) => {
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
 });
+
+/**
+ * Valores da venda do PDV: preço do banco (de revenda para os acessos de revenda), cupom e desconto manual (só sócios).
+ * Cupom de frete grátis não vale no balcão; a revenda já paga o preço de revenda, então não usa cupom.
+ */
+function valoresDaVenda(u, b) {
+  const itens = carregarItens(b.itens); // preço e estoque vêm do banco
+  const revendedora = u.papel === 'vendedora';
+  const lojaCents = itens.map((i) => i.preco_cents);
+  if (revendedora) for (const i of itens) {
+    i.preco_cents = precoRevenda(i.produto, i.variacao);
+    exigir(i.preco_cents !== null, `${i.produto.nome} ainda não tem preço de revenda.`);
+  }
+  const subtotal = subtotalDe(itens);
+  let cupom = null;
+  if (limpar(b.cupom, 40)) {
+    exigir(!revendedora, 'Cupom não vale nas vendas da revenda (o valor já é o preço de revenda).');
+    cupom = validarCupom(b.cupom, subtotal);
+    exigir(cupom.tipo !== 'frete', 'Cupom de frete grátis não vale no PDV.');
+  }
+  // Pagamento de "balcão": o desconto do Pix da loja online não entra aqui
+  const descontoCupom = cupom ? calcularTotais({ itens, cupom, formaPagamento: 'balcao' }).desconto_cupom_cents : 0;
+  const manual = Math.round(Number(b.desconto_cents) || 0);
+  if (manual) exigir(u.papel === 'socio', 'Só os sócios podem dar desconto no PDV.');
+  exigir(manual >= 0 && manual <= subtotal - descontoCupom, 'Desconto inválido.');
+  const desconto = descontoCupom + manual;
+  return { itens, lojaCents, revendedora, subtotal, cupom, descontoCupom, desconto, total: subtotal - desconto };
+}
 
 /** Sacolas/embalagens usadas na venda do PDV: [{insumo_id, quantidade}] validadas. */
 function sacolasDaVenda(lista) {
@@ -51,6 +79,47 @@ export function rotasVendas(r) {
     sendJson(res, 200, lista);
   });
 
+  // ---------- Clientes (buscar ou cadastrar na hora da venda) ----------
+  // Acesso de revenda vê o contato mascarado (só o suficiente para reconhecer a pessoa)
+  const clienteParaVenda = (c, u) => {
+    const completo = u.papel === 'socio';
+    const tel = String(c.telefone || '');
+    const email = String(c.email || '');
+    return { id: c.id, nome: c.nome,
+      telefone: completo ? tel : tel ? `•••• ${tel.slice(-4)}` : '',
+      email: completo ? email : email ? `${email[0]}•••@${email.split('@')[1] || ''}` : '' };
+  };
+
+  r.get('/api/vendas/clientes', (req, res, { query }) => {
+    const u = exigirUsuario(req);
+    const q = limpar(query.get('q'), 80);
+    if (q.length < 2) return sendJson(res, 200, []);
+    const digitos = soDigitos(q);
+    const lista = db.prepare(`SELECT id, nome, telefone, email FROM clientes
+      WHERE nome LIKE ? OR email LIKE ? ${digitos.length >= 3 ? 'OR telefone LIKE ? OR cpf LIKE ?' : ''} ORDER BY nome LIMIT 10`)
+      .all(`%${q}%`, `%${q}%`, ...(digitos.length >= 3 ? [`%${digitos}%`, `%${digitos}%`] : []));
+    sendJson(res, 200, lista.map((c) => clienteParaVenda(c, u)));
+  });
+
+  // Cadastro rápido: nome + WhatsApp (e-mail e CPF opcionais). Se já existir com o mesmo WhatsApp/e-mail/CPF, devolve o existente.
+  r.post('/api/vendas/clientes', async (req, res) => {
+    const u = exigirUsuario(req);
+    const b = await readJson(req);
+    const nome = limpar(b.nome, 120);
+    const telefone = soDigitos(b.telefone).slice(0, 13);
+    const email = limpar(b.email, 160).toLowerCase();
+    const cpf = soDigitos(b.cpf).slice(0, 11);
+    exigir(nome.length >= 2, 'Informe o nome do cliente.');
+    exigir(telefone.length >= 10, 'Informe o WhatsApp com DDD.');
+    exigir(!email || emailValido(email), 'E-mail inválido.');
+    exigir(!cpf || cpfValido(cpf), 'CPF inválido.');
+    const existente = db.prepare(`SELECT id, nome, telefone, email FROM clientes WHERE telefone = ? ${email ? 'OR email = ?' : ''} ${cpf ? 'OR cpf = ?' : ''} LIMIT 1`)
+      .get(telefone, ...(email ? [email] : []), ...(cpf ? [cpf] : []));
+    if (existente) return sendJson(res, 200, { ...clienteParaVenda(existente, u), existente: true });
+    const id = Number(db.prepare('INSERT INTO clientes (nome, telefone, email, cpf) VALUES (?, ?, ?, ?)').run(nome, telefone, email || null, cpf).lastInsertRowid);
+    sendJson(res, 201, clienteParaVenda(db.prepare('SELECT id, nome, telefone, email FROM clientes WHERE id = ?').get(id), u));
+  });
+
   // Sacolas/embalagens cadastradas nos insumos (para escolher na venda)
   r.get('/api/vendas/sacolas', (req, res) => {
     exigirUsuario(req);
@@ -58,24 +127,22 @@ export function rotasVendas(r) {
   });
 
   // ---------- PDV ----------
+  // Prévia dos valores (o cupom digitado é conferido aqui antes de finalizar)
+  r.post('/api/vendas/pdv/resumo', async (req, res) => {
+    const v = valoresDaVenda(exigirUsuario(req), await readJson(req));
+    sendJson(res, 200, { subtotal_cents: v.subtotal, desconto_cupom_cents: v.descontoCupom, desconto_cents: v.desconto, total_cents: v.total,
+      cupom: v.cupom ? { codigo: v.cupom.codigo, descricao: descricaoCupom(v.cupom) } : null });
+  });
+
   r.post('/api/vendas/pdv', async (req, res) => {
     const u = exigirUsuario(req);
     const b = await readJson(req);
     exigir(FORMAS_PDV[b.forma_pagamento], 'Escolha a forma de pagamento.');
-    const itens = carregarItens(b.itens); // preço e estoque vêm do banco
-    // Venda da vendedora: a loja recebe o preço de revenda e a venda vira uma encomenda dela já entregue
-    const revendedora = u.papel === 'vendedora';
-    const lojaCents = itens.map((i) => i.preco_cents);
-    if (revendedora) for (const i of itens) {
-      i.preco_cents = precoRevenda(i.produto, i.variacao);
-      exigir(i.preco_cents !== null, `${i.produto.nome} ainda não tem preço de revenda.`);
-    }
-    const subtotal = subtotalDe(itens);
-    const desconto = Math.round(Number(b.desconto_cents) || 0);
-    if (desconto) exigir(u.papel === 'socio', 'Só os sócios podem dar desconto no PDV.');
-    exigir(desconto >= 0 && desconto <= subtotal, 'Desconto inválido.');
+    const { itens, lojaCents, revendedora, subtotal, desconto, total, cupom } = valoresDaVenda(u, b);
     const itensPedido = itensDoPedido(itens);
     const sacolas = sacolasDaVenda(b.sacolas);
+    const cliente = b.cliente_id ? db.prepare('SELECT * FROM clientes WHERE id = ?').get(Number(b.cliente_id)) : null;
+    exigir(!b.cliente_id || cliente, 'Cliente não encontrado. Busque de novo.');
     const codigo = gerarCodigo('PDV');
 
     db.exec('BEGIN IMMEDIATE');
@@ -84,11 +151,15 @@ export function rotasVendas(r) {
       alterados = reservarEstoque(itensPedido);
       const info = db.prepare(`INSERT INTO pedidos
         (codigo, status, origem, cliente_nome, cliente_email, cliente_telefone, entrega_tipo, entrega_servico, frete_cents,
-         subtotal_cents, desconto_cents, total_cents, itens, observacoes, forma_pagamento, vendedor_id, estoque_baixado, insumos_usados)
-        VALUES (?, 'entregue', 'pdv', ?, '', ?, 'retirada', 'Venda no balcão (PDV)', 0, ?, ?, ?, ?, ?, ?, ?, 1, ?)`).run(
-        codigo, limpar(b.cliente_nome, 120) || 'Venda no balcão', soDigitos(b.cliente_telefone).slice(0, 13),
-        subtotal, desconto, subtotal - desconto, JSON.stringify(itensPedido), limpar(b.observacoes, 1000), b.forma_pagamento, u.id, JSON.stringify(sacolas),
+         subtotal_cents, desconto_cents, total_cents, itens, observacoes, forma_pagamento, vendedor_id, estoque_baixado, insumos_usados, cupom, cupom_contado,
+         cliente_id, cliente_cpf)
+        VALUES (?, 'entregue', 'pdv', ?, ?, ?, 'retirada', 'Venda no balcão (PDV)', 0, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`).run(
+        codigo, cliente?.nome || limpar(b.cliente_nome, 120) || 'Venda no balcão', cliente?.email || '',
+        cliente?.telefone || soDigitos(b.cliente_telefone).slice(0, 13),
+        subtotal, desconto, total, JSON.stringify(itensPedido), limpar(b.observacoes, 1000), b.forma_pagamento, u.id, JSON.stringify(sacolas),
+        cupom?.codigo || '', cupom ? 1 : 0, cliente?.id ?? null, cliente?.cpf || '',
       );
+      if (cupom) db.prepare('UPDATE cupons SET usos = usos + 1 WHERE codigo = ?').run(cupom.codigo);
       for (const s of sacolas) db.prepare('UPDATE insumos SET estoque = estoque - ? WHERE id = ?').run(s.quantidade, s.insumo_id);
       pedidoId = Number(info.lastInsertRowid);
       registrarHistorico(pedidoId, 'entregue', `Venda no PDV por ${u.nome} (${FORMAS_PDV[b.forma_pagamento]})${revendedora ? ' — preço de revenda' : ''}`);
@@ -104,7 +175,7 @@ export function rotasVendas(r) {
       throw err;
     }
     if (alterados.length) emitir('estoque:alterado', alterados);
-    sendJson(res, 201, { codigo, pedido_id: pedidoId, total_cents: subtotal - desconto });
+    sendJson(res, 201, { codigo, pedido_id: pedidoId, total_cents: total });
   });
 
   // Vendas recentes do PDV e o caixa do dia (vendedora vê só as dela)

@@ -1,7 +1,7 @@
 // Rotas da loja (públicas)
 import { config } from '../config.js';
 import { db, gerarCodigo, produtoPublico, registrarHistorico, atualizarStatusPedido, reservarEstoque, lerJson, STATUS_PEDIDO } from '../db.js';
-import { sendJson, readJson, HttpError, limpar, soDigitos, emailValido, exigir } from '../http.js';
+import { sendJson, readJson, HttpError, limpar, soDigitos, emailValido, cpfValido, exigir } from '../http.js';
 import { emitir } from '../eventos.js';
 import { calcularOpcoes, confirmarOpcao } from '../frete.js';
 import { carregarItens, itensDoPedido, validarCupom, calcularTotais, subtotalDe, descricaoCupom } from '../precos.js';
@@ -12,16 +12,6 @@ import { clienteLogado, salvarDadosDoPedido, googleAtivo } from '../clientes.js'
 import { STATUS_ENVIO } from '../etiqueta.js';
 import { filtrarProdutos, normalizar } from '../catalogo.js';
 import { postsPublicados, buscarPosts } from '../blog.js';
-
-function cpfValido(cpf) {
-  if (!/^\d{11}$/.test(cpf) || /^(\d)\1{10}$/.test(cpf)) return false;
-  for (const t of [9, 10]) {
-    let soma = 0;
-    for (let i = 0; i < t; i++) soma += Number(cpf[i]) * (t + 1 - i);
-    if (((soma * 10) % 11) % 10 !== Number(cpf[t])) return false;
-  }
-  return true;
-}
 
 function pedidoParaCliente(p) {
   const historico = db.prepare('SELECT status, nota, criado_em FROM historico WHERE pedido_id = ? ORDER BY id').all(p.id);

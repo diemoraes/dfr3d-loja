@@ -40,15 +40,46 @@
       <aside>
         <img src="/img/logo-transparente.png" alt="DFR 3D">
         <button data-aba="pdv">🧾 PDV</button>
-        ${vendedora ? '<button data-aba="revenda">📦 Minhas encomendas</button>' : ''}
-        <button data-aba="senha">🔑 Minha senha</button>
+        ${vendedora ? '<button data-aba="revenda">📦 Encomendas</button>' : ''}
+        <button data-aba="senha">🔑 Senha</button>
         <div class="rodape-menu"><span class="suave" style="font-size:.85rem;padding:.4rem .9rem">Olá, ${esc(me.nome)}</span>${vendedora ? '' : '<a href="/admin">Painel ↗</a>'}<a href="#" id="sair">Sair</a></div>
       </aside>
       <section class="conteudo" id="conteudo"></section></div>`;
     $('aside').onclick = (e) => { const b = e.target.closest('[data-aba]'); if (b) irPara(b.dataset.aba); };
     $('#sair').onclick = async (e) => { e.preventDefault(); await api('/api/admin/logout', { method: 'POST' }); LoginPainel.mostrar($('#app'), iniciar); };
+    dicaInstalar();
     const pedida = location.hash.slice(1);
     irPara(['pdv', 'senha'].includes(pedida) || (pedida === 'revenda' && vendedora) ? pedida : (vendedora ? 'revenda' : 'pdv'));
+  }
+
+  // iPhone no Safari (ainda não instalado): ensina a "baixar como app"
+  function dicaInstalar() {
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const instalado = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+    let dispensada = false;
+    try { dispensada = localStorage.getItem('dfr-pdv-dica-app') === '1'; } catch {}
+    if (!ios || instalado || dispensada || $('#dica-app')) return;
+    const d = document.createElement('div');
+    d.id = 'dica-app'; d.className = 'dica-app';
+    d.innerHTML = `<div>📲 <b>Use o PDV como app:</b> toque em <b>Compartilhar</b> <span aria-hidden="true">⬆️</span> e depois em <b>Adicionar à Tela de Início</b>.</div>
+      <button type="button" aria-label="Fechar dica">×</button>`;
+    d.querySelector('button').onclick = () => { d.remove(); try { localStorage.setItem('dfr-pdv-dica-app', '1'); } catch {} };
+    document.body.prepend(d);
+  }
+
+  /** Barra flutuante (celular): total da venda e atalho para finalizar. */
+  function barraVenda(c, modo, alvo) {
+    let b = c.querySelector('.barra-venda');
+    if (!b) {
+      b = document.createElement('button'); b.type = 'button'; b.className = 'barra-venda';
+      b.onclick = () => c.querySelector(alvo).scrollIntoView({ behavior: 'smooth', block: 'start' });
+      c.append(b);
+      // Com o carrinho já na tela, a barra some (não cobre os botões de pagamento)
+      if ('IntersectionObserver' in window) new IntersectionObserver(([e]) => b.classList.toggle('carrinho-visivel', e.isIntersecting), { threshold: 0.15 }).observe(c.querySelector(alvo));
+    }
+    const n = carrinho[modo].reduce((s, i) => s + i.quantidade, 0);
+    b.hidden = !n;
+    b.innerHTML = `<span>🛒 ${n} ${n === 1 ? 'item' : 'itens'} · <b>${brl(subtotal(modo) - (modo === 'pdv' ? descontoCupom : 0))}</b></span><span>${modo === 'pdv' ? 'Ver carrinho' : 'Ver encomenda'} ›</span>`;
   }
 
   function irPara(nova) {
@@ -103,6 +134,7 @@
     const base = { produto_id: p.id, nome: p.nome, imagem: p.imagens[0] || '', variacao: '', cor: '', personalizacoes: [], quantidade: 1 };
     if (!p.variacoes.length && !p.cores.length && !campos.length) {
       adicionar(modo, { ...base, preco_cents: precoDe(p, modo, ''), preco_loja_cents: p.preco_original_cents });
+      toast(`+1 ${p.nome}`);
       return aoMudar();
     }
     abrirGaveta(`<span class="etiqueta">${modo === 'pdv' ? 'Adicionar à venda' : 'Adicionar à encomenda'}</span><h2>${esc(p.nome)}</h2>
@@ -155,7 +187,65 @@
   const paraApi = (i) => ({ produto_id: i.produto_id, quantidade: i.quantidade, variacao: i.variacao, cor: i.cor, personalizacoes: i.personalizacoes });
 
   // ---------- PDV ----------
-  let formaPdv = '';
+  let formaPdv = '', cupomPdv = '', descontoCupom = 0, clientePdv = null;
+
+  // ---------- Cliente da venda: buscar no cadastro ou cadastrar na hora ----------
+  function ligarCliente(el) {
+    const mostrar = () => {
+      if (clientePdv) {
+        el.innerHTML = `<div class="cliente-escolhido"><span>👤 <b>${esc(clientePdv.nome)}</b>${clientePdv.telefone ? ` <span class="suave">· ${esc(clientePdv.telefone)}</span>` : ''}</span>
+          <button type="button" class="link-btn" id="trocar-cliente">trocar</button></div>`;
+        el.querySelector('#trocar-cliente').onclick = () => { clientePdv = null; mostrar(); el.querySelector('input')?.focus(); };
+        return;
+      }
+      el.innerHTML = `<div class="copiar"><input id="pdv-busca-cliente" type="search" placeholder="Buscar por nome, WhatsApp ou CPF" autocomplete="off">
+          <button type="button" class="btn pequeno contorno" id="novo-cliente"><span>+ Novo</span></button></div>
+        <div class="sugestoes-cliente" id="sugestoes-cliente"></div>`;
+      const busca = el.querySelector('#pdv-busca-cliente'), lista = el.querySelector('#sugestoes-cliente');
+      let t, ultima = [];
+      busca.oninput = () => {
+        clearTimeout(t);
+        const q = busca.value.trim();
+        if (q.length < 2) { lista.innerHTML = ''; return; }
+        t = setTimeout(async () => {
+          try {
+            ultima = await api('/api/vendas/clientes?q=' + encodeURIComponent(q));
+            lista.innerHTML = ultima.length
+              ? ultima.map((c, i) => `<button type="button" data-cli="${i}"><b>${esc(c.nome)}</b> <span class="suave">${esc([c.telefone, c.email].filter(Boolean).join(' · '))}</span></button>`).join('')
+              : `<div class="suave" style="padding:.5rem">Nenhum cliente encontrado. <button type="button" class="link-btn" data-cadastrar>Cadastrar “${esc(q)}”</button></div>`;
+          } catch (err) { toast(err.message); }
+        }, 250);
+      };
+      lista.onclick = (e) => {
+        const b = e.target.closest('[data-cli]');
+        if (b) { clientePdv = ultima[Number(b.dataset.cli)]; return mostrar(); }
+        if (e.target.closest('[data-cadastrar]')) novoCliente(busca.value.trim());
+      };
+      el.querySelector('#novo-cliente').onclick = () => novoCliente(/\d{4,}/.test(busca.value) ? '' : busca.value.trim(), /\d{4,}/.test(busca.value) ? busca.value : '');
+    };
+    const novoCliente = (nome = '', telefone = '') => {
+      abrirGaveta(`<span class="etiqueta">Novo cliente</span><h2>Cadastrar cliente</h2>
+        <form id="form-cliente" autocomplete="off">
+          <div class="campo"><label for="nc-nome">Nome</label><input id="nc-nome" value="${esc(nome)}" required autocapitalize="words"></div>
+          <div class="campo"><label for="nc-tel">WhatsApp com DDD</label><input id="nc-tel" value="${esc(telefone)}" inputmode="tel" required placeholder="(12) 99999-9999"></div>
+          <div class="linha-campos">
+            <div class="campo"><label for="nc-email">E-mail <span class="suave">(opcional)</span></label><input id="nc-email" type="email" inputmode="email" autocapitalize="none"></div>
+            <div class="campo"><label for="nc-cpf">CPF <span class="suave">(opcional)</span></label><input id="nc-cpf" inputmode="numeric"></div>
+          </div>
+          <p class="ajuda">Com e-mail, a pessoa vê estas compras se um dia entrar na loja com o Google.</p>
+          <div class="acoes-gaveta"><button class="btn"><span>Cadastrar e usar na venda</span></button></div>
+        </form>`);
+      $('#form-cliente').onsubmit = async (e) => {
+        e.preventDefault();
+        try {
+          const c = await api('/api/vendas/clientes', { method: 'POST', body: { nome: $('#nc-nome').value, telefone: $('#nc-tel').value, email: $('#nc-email').value, cpf: $('#nc-cpf').value } });
+          clientePdv = c; fecharGaveta(); mostrar();
+          toast(c.existente ? `Já estava cadastrado: ${c.nome}` : 'Cliente cadastrado.');
+        } catch (err) { toast(err.message); }
+      };
+    };
+    mostrar();
+  }
   async function pdv() {
     const c = $('#conteudo');
     c.innerHTML = '<p class="carregando">Carregando…</p>';
@@ -172,17 +262,19 @@
       <div class="pdv">
         <div class="grade-pdv" id="grade"></div>
         <form class="caixa carrinho-pdv" id="form-pdv">
-          <h3 style="margin-top:0">Venda atual</h3>
+          <h3 style="margin-top:0">🛒 Carrinho</h3>
           <div id="itens-pdv"></div>
           <div class="resumo" style="position:static" id="totais-pdv"></div>
+          ${me.papel !== 'vendedora' ? `<div class="campo"><label for="pdv-cupom">Cupom</label><div class="copiar">
+            <input id="pdv-cupom" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${esc(cupomPdv)}" placeholder="Código do cupom" style="text-transform:uppercase">
+            <button type="button" class="btn pequeno contorno" id="aplicar-cupom"><span>${cupomPdv ? 'Tirar' : 'Aplicar'}</span></button></div>
+            <div class="ajuda" id="cupom-info"></div></div>` : ''}
           ${socio ? '<div class="campo"><label for="pdv-desc">Desconto (R$)</label><input id="pdv-desc" inputmode="decimal" placeholder="0,00"></div>' : ''}
           <div class="campo"><label>Pagamento</label><div class="formas-pdv">${Object.entries(historico.formas).map(([k, v]) => `<button type="button" class="btn pequeno ${k === formaPdv ? '' : 'contorno'}" data-forma="${k}"><span>${esc(v)}</span></button>`).join('')}</div></div>
           ${sacolas.length ? `<div class="campo"><label>Sacola usada</label><div id="sacolas-pdv">${linhaSacola()}</div>
             <button type="button" class="link-btn" id="add-sacola">+ outra sacola</button></div>` : ''}
-          <div class="linha-campos">
-            <div class="campo"><label for="pdv-cliente">Cliente <span class="suave">(opcional)</span></label><input id="pdv-cliente" autocomplete="off"></div>
-            <div class="campo"><label for="pdv-tel">WhatsApp <span class="suave">(opcional)</span></label><input id="pdv-tel" inputmode="tel" autocomplete="off"></div>
-          </div>
+          <div class="campo"><label for="pdv-busca-cliente">Cliente <span class="suave">(opcional)</span></label>
+            <div id="cliente-pdv"></div></div>
           <div class="campo"><label for="pdv-obs">Observação <span class="suave">(opcional)</span></label><input id="pdv-obs" autocomplete="off"></div>
           <button class="btn bloco" id="finalizar"><span>Finalizar venda</span></button>
         </form>
@@ -201,22 +293,48 @@
       </tbody></table></div>` : '<div class="caixa vazio"><p class="suave">Nenhuma venda no PDV ainda.</p></div>'}
       ${socio ? '<p class="ajuda">Para cancelar uma venda (o estoque volta), abra o pedido no painel → Pedidos e mude o status para Cancelado.</p>' : ''}`;
 
-    const atualizar = () => {
-      $('#itens-pdv').innerHTML = itensCarrinhoHtml('pdv');
+    const totais = () => {
       const desc = socio ? centavos($('#pdv-desc').value) || 0 : 0;
       const sub = subtotal('pdv');
-      $('#totais-pdv').innerHTML = `${desc ? `<div class="linha"><span>Subtotal</span><span>${brl(sub)}</span></div><div class="linha desconto"><span>Desconto</span><span>- ${brl(desc)}</span></div>` : ''}
-        <div class="linha total"><span>Total</span><span>${brl(Math.max(sub - desc, 0))}</span></div>`;
+      $('#totais-pdv').innerHTML = `${desc || descontoCupom ? `<div class="linha"><span>Subtotal</span><span>${brl(sub)}</span></div>` : ''}
+        ${descontoCupom ? `<div class="linha desconto"><span>Cupom ${esc(cupomPdv)}</span><span>- ${brl(descontoCupom)}</span></div>` : ''}
+        ${desc ? `<div class="linha desconto"><span>Desconto</span><span>- ${brl(desc)}</span></div>` : ''}
+        <div class="linha total"><span>Total</span><span>${brl(Math.max(sub - descontoCupom - desc, 0))}</span></div>`;
+      barraVenda(c, 'pdv', '#form-pdv');
     };
+    // Cupom: o servidor confere (validade, mínimo, usos) e calcula o desconto sobre a venda atual
+    const conferirCupom = async () => {
+      const info = $('#cupom-info');
+      if (!cupomPdv || !carrinho.pdv.length) { descontoCupom = 0; if (info) info.textContent = cupomPdv ? 'Adicione produtos para aplicar o cupom.' : ''; return totais(); }
+      try {
+        const r = await api('/api/vendas/pdv/resumo', { method: 'POST', body: { itens: carrinho.pdv.map(paraApi), cupom: cupomPdv } });
+        descontoCupom = r.desconto_cupom_cents;
+        info.className = 'ajuda'; info.textContent = `✔ ${r.cupom.descricao}`;
+      } catch (err) { descontoCupom = 0; info.className = 'ajuda vermelho'; info.textContent = err.message; }
+      totais();
+    };
+    const atualizar = () => {
+      $('#itens-pdv').innerHTML = itensCarrinhoHtml('pdv');
+      totais();
+      if (cupomPdv) conferirCupom();
+    };
+    $('#aplicar-cupom')?.addEventListener('click', () => {
+      cupomPdv = cupomPdv ? '' : $('#pdv-cupom').value.trim().toUpperCase();
+      if (!cupomPdv) $('#pdv-cupom').value = '';
+      $('#aplicar-cupom span').textContent = cupomPdv ? 'Tirar' : 'Aplicar';
+      conferirCupom();
+    });
+    $('#pdv-cupom')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#aplicar-cupom').click(); } });
     ligarGrade(c, catalogo, 'pdv', atualizar);
     ligarQuantidades($('#itens-pdv'), 'pdv', atualizar);
-    $('#pdv-desc')?.addEventListener('input', atualizar);
+    $('#pdv-desc')?.addEventListener('input', totais);
     c.querySelector('.formas-pdv').onclick = (e) => {
       const b = e.target.closest('[data-forma]'); if (!b) return;
       formaPdv = b.dataset.forma;
       c.querySelectorAll('[data-forma]').forEach((x) => x.classList.toggle('contorno', x !== b));
     };
     atualizar();
+    ligarCliente($('#cliente-pdv'));
     $('#add-sacola')?.addEventListener('click', () => {
       if (c.querySelectorAll('.linha-sacola').length < 5) $('#sacolas-pdv').insertAdjacentHTML('beforeend', linhaSacola());
     });
@@ -232,9 +350,9 @@
         const usadas = [...c.querySelectorAll('.linha-sacola')].map((l) => ({ insumo_id: l.querySelector('[name=sacola]').value, quantidade: l.querySelector('[name=qtd-sacola]').value }))
           .filter((s) => s.insumo_id);
         if (new Set(usadas.map((s) => s.insumo_id)).size !== usadas.length) { botao.disabled = false; return toast('A mesma sacola foi escolhida duas vezes.'); }
-        const r = await api('/api/vendas/pdv', { method: 'POST', body: { itens: carrinho.pdv.map(paraApi), forma_pagamento: formaPdv, desconto_cents: desconto, sacolas: usadas,
-          cliente_nome: $('#pdv-cliente').value, cliente_telefone: $('#pdv-tel').value, observacoes: $('#pdv-obs').value } });
-        carrinho.pdv = []; formaPdv = '';
+        const r = await api('/api/vendas/pdv', { method: 'POST', body: { itens: carrinho.pdv.map(paraApi), forma_pagamento: formaPdv, desconto_cents: desconto, sacolas: usadas, cupom: cupomPdv,
+          cliente_id: clientePdv?.id || null, observacoes: $('#pdv-obs').value } });
+        carrinho.pdv = []; formaPdv = ''; cupomPdv = ''; descontoCupom = 0; clientePdv = null;
         toast(`Venda ${r.codigo} registrada: ${brl(r.total_cents)}`);
         pdv();
       } catch (err) { toast(err.message); botao.disabled = false; }
@@ -275,6 +393,7 @@
       const loja = carrinho.revenda.reduce((s, i) => s + (i.preco_loja_cents || 0) * i.quantidade, 0);
       $('#totais-rev').innerHTML = `${loja ? `<div class="linha"><span>Na loja sairia</span><span>${brl(loja)}</span></div>` : ''}
         <div class="linha total"><span>Seu total</span><span>${brl(subtotal('revenda'))}</span></div>`;
+      barraVenda(c, 'revenda', '#form-rev');
     };
     ligarGrade(c, catalogo, 'revenda', atualizar);
     ligarQuantidades($('#itens-rev'), 'revenda', atualizar);

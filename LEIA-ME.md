@@ -71,6 +71,14 @@ Loja virtual em Node.js com vitrine, carrinho, Mercado Pago (Pix com desconto, c
 - **PDV (/vendas → PDV):** toque nos produtos, escolha a forma de pagamento (dinheiro, Pix, crédito ou débito) e finalize.
   - A venda baixa o estoque (e o do Mercado Livre) e aparece em **Pedidos** como "Entregue", com a marca "PDV" e quem vendeu.
   - Só os sócios dão desconto. Para cancelar uma venda, mude o pedido para "Cancelado": o estoque volta.
+  - **🛒 Carrinho:** toque nos produtos quantas vezes quiser (cada toque soma 1) e ajuste com − / +. No celular, a barra vermelha mostra itens e total; "Ver carrinho" leva ao fechamento.
+  - **Cupom:** os mesmos cupons do painel (% ou valor fixo). Frete grátis não vale no balcão, e as vendas da revenda não usam cupom (já são pelo preço de revenda). O uso do cupom é contado.
+  - **Cliente:** busque por nome, WhatsApp ou CPF, ou toque em **+ Novo** e cadastre na hora (nome e WhatsApp; e-mail e CPF opcionais).
+    O cliente entra no cadastro da loja (painel → Clientes, com o total comprado). Se já existir alguém com o mesmo WhatsApp, e-mail ou CPF, o sistema usa esse cadastro.
+    Para a revenda, o contato dos clientes aparece mascarado.
+  - **Celular / app no iPhone:** o PDV foi feito para o celular (abas embaixo, produtos em 2 colunas, campos sem zoom).
+    Para instalar: abra **/vendas** no Safari, toque em **Compartilhar** ⬆️ e em **Adicionar à Tela de Início**. Ele abre em tela cheia, com o ícone da DFR.
+    O app instalado tem login próprio (entre uma vez nele).
   - **Sacola usada:** escolha qual sacola ou embalagem (insumos do tipo "Saco / sacola" ou "Embalagem") e a quantidade. Sai do estoque de insumos e volta se a venda for cancelada.
   - **Venda feita por um acesso de revenda:** vale o **preço de revenda** (é o que a loja recebe), e a venda entra no histórico de quem vendeu como encomenda **Entregue**.
     No PDV aparecem só os produtos com preço de revenda. Se a venda for cancelada, essa encomenda vira "Recusada".
