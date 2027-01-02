@@ -57,6 +57,8 @@ function dadosProduto(b) {
     }
     estoque = Object.values(grade).reduce((s, n) => s + n, 0);
   }
+  const makerworld = limpar(b.makerworld_url, 600).trim();
+  exigir(!makerworld || /^https?:\/\//i.test(makerworld), 'Link do MakerWorld inválido: precisa começar com http:// ou https://.');
   const tiktokId = limpar(b.tiktok_item_id, 30).trim();
   exigir(!tiktokId || /^\d+$/.test(tiktokId), 'Código do produto no TikTok Shop inválido (só números).');
   return {
@@ -66,6 +68,7 @@ function dadosProduto(b) {
     preco_cents: preco,
     estoque,
     estoque_grade: JSON.stringify(grade),
+    makerworld_url: makerworld,
     prazo_dias: Math.max(0, Math.floor(Number(b.prazo_dias) || 0)),
     cores: limpar(b.cores, 400).split(',').map((c) => c.trim()).filter(Boolean).join(', '),
     peso_g: num(b.peso_g, 200),
@@ -87,7 +90,7 @@ function dadosProduto(b) {
     preco_revenda_cents: revenda,
   };
 }
-const CAMPOS = ['nome', 'descricao', 'categoria', 'preco_cents', 'estoque', 'estoque_grade', 'prazo_dias', 'cores', 'peso_g', 'largura_cm', 'altura_cm', 'comprimento_cm',
+const CAMPOS = ['nome', 'descricao', 'categoria', 'preco_cents', 'estoque', 'estoque_grade', 'makerworld_url', 'prazo_dias', 'cores', 'peso_g', 'largura_cm', 'altura_cm', 'comprimento_cm',
   'ativo', 'destaque', 'variacoes', 'variacao_rotulo', 'personalizacao', 'personalizacao_max', 'personalizacao_campos', 'ml_item_id', 'tiktok_item_id', 'promo_pct', 'promo_ate', 'preco_revenda_cents'];
 
 function slugUnico(base, ignorarId = 0) {
@@ -98,7 +101,7 @@ function slugUnico(base, ignorarId = 0) {
 
 function produtoAdmin(p) {
   return { ...produtoPublico(p), ativo: p.ativo === 1, peso_g: p.peso_g, largura_cm: p.largura_cm, altura_cm: p.altura_cm,
-    comprimento_cm: p.comprimento_cm, arquivos_imagens: lerJson(p.imagens), variacoes_brutas: lerJson(p.variacoes), promo_pct_config: p.promo_pct, promo_ate_config: p.promo_ate, cores_texto: p.cores, preco_base_cents: p.preco_cents, ml_item_id: p.ml_item_id, tiktok_item_id: p.tiktok_item_id || '', preco_revenda_cents: p.preco_revenda_cents };
+    comprimento_cm: p.comprimento_cm, arquivos_imagens: lerJson(p.imagens), variacoes_brutas: lerJson(p.variacoes), promo_pct_config: p.promo_pct, promo_ate_config: p.promo_ate, cores_texto: p.cores, preco_base_cents: p.preco_cents, ml_item_id: p.ml_item_id, tiktok_item_id: p.tiktok_item_id || '', preco_revenda_cents: p.preco_revenda_cents, makerworld_url: p.makerworld_url || '' };
 }
 
 function pedidoAdmin(p) {

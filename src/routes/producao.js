@@ -138,6 +138,7 @@ const PADRAO_CARTAO = { link: '', cor: '', impressora_id: null, observacoes: '',
  */
 export function enviarParaProducao(codigo, origem, itens) {
   for (const i of itens) novoCartao({
+    link: db.prepare('SELECT makerworld_url FROM produtos WHERE id = ?').get(Number(i.produto_id))?.makerworld_url || '', // modelo para imprimir
     pedido_item: Number.isInteger(i.indice) ? i.indice : null,
     titulo: `${i.nome}${i.variacao ? ` (${i.variacao})` : ''}`.slice(0, 255), coluna: 'prioridade', quantidade: i.quantidade, cor: i.cor || '',
     categoria: origem.slice(0, 120), pedido_codigo: codigo,

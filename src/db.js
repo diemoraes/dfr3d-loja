@@ -373,6 +373,7 @@ adicionarColuna('pedidos', 'pago_cents', 'INTEGER');                    // PDV: 
 adicionarColuna('pedidos', 'pagamentos', "TEXT DEFAULT '[]'");          // PDV: [{valor_cents, forma, em, por, tipo}] (sinal e saldo)           // qual item do pedido este cartão produz (entrega por item)             // 0 não aparece · 1 escolher na venda · 2 vai em toda venda
 // Coluna "Ideias" foi unida a "A imprimir" (agora "Ideias a imprimir")
 db.exec("UPDATE producao_cartoes SET coluna = 'fila' WHERE coluna = 'ideias'");
+adicionarColuna('produtos', 'makerworld_url', "TEXT DEFAULT ''");           // link do modelo no MakerWorld (uso interno: vai para o cartão da produção)
 adicionarColuna('produtos', 'estoque_grade', "TEXT DEFAULT '{}'");           // estoque por combinação {"Tamanho|Cor": qtd}; vazio = um estoque só (produtos.estoque é sempre o total)
 adicionarColuna('producao_cartoes', 'destino_chave', "TEXT DEFAULT ''");       // combinação "Tamanho|Cor" que recebeu a peça
 adicionarColuna('producao_cartoes', 'destino', "TEXT DEFAULT ''");          // ao concluir: estoque | novo (pré-cadastro) | pedido | nenhum
@@ -431,6 +432,7 @@ if (ehMysql) {
   adicionarColunaMysql('pedidos', 'pagamentos', 'TEXT');
   adicionarColunaMysql('pedidos', 'custo_insumos_cents', 'INT DEFAULT 0');
   adicionarColunaMysql('produtos', 'estoque_grade', 'TEXT');
+  adicionarColunaMysql('produtos', 'makerworld_url', 'TEXT');
   adicionarColunaMysql('producao_cartoes', 'destino_chave', "VARCHAR(200) NOT NULL DEFAULT ''");
   adicionarColunaMysql('pedidos', 'repasse_cents', 'INT NULL');                         // venda da vendedora: repasse à loja
   adicionarColunaMysql('producao_cartoes', 'destino', "VARCHAR(20) NOT NULL DEFAULT ''"); // Concluir: estoque | novo | pedido | nenhum

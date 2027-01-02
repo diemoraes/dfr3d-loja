@@ -41,6 +41,9 @@ window.ProdutoForm = (() => {
           : '<label for="p-revenda">Valor de revenda (R$) <span class="suave">— o que fica para a loja em cada venda</span></label>'}<input id="p-revenda" inputmode="decimal" value="${reaisTexto(p.preco_revenda_cents)}" placeholder="Ex.: 40,00" ${!canais && novo ? 'required' : ''}>
           <div class="ajuda" id="rev-info"></div>
           <div class="ajuda">Com opções de preço diferente, vale para a opção mais barata e as outras seguem a mesma proporção.</div></div>
+        <div class="campo"><label for="p-maker">Link do MakerWorld <span class="suave">(modelo para imprimir — uso interno, vai para o cartão da produção)</span></label>
+          <div class="copiar"><input id="p-maker" type="url" inputmode="url" autocapitalize="none" value="${esc(p.makerworld_url || '')}" placeholder="https://makerworld.com/pt/models/…">
+          <a class="btn pequeno contorno" id="abrir-maker" target="_blank" rel="noopener" ${p.makerworld_url ? `href="${esc(p.makerworld_url)}"` : 'hidden'}><span>Abrir ↗</span></a></div></div>
         <div class="campo"><label for="p-desc">Descrição</label><textarea id="p-desc">${esc(p.descricao)}</textarea></div>
         <div class="campo"><label>Cores <span class="suave">(toque para marcar as que existem; o cliente escolhe uma · nenhuma marcada = sem escolha de cor)</span></label>
           <input id="p-cores" type="hidden" value="${esc(p.cores_texto)}">
@@ -160,6 +163,7 @@ window.ProdutoForm = (() => {
     $('#variacoes').addEventListener('input', () => desenharGrade());
     new MutationObserver(() => desenharGrade()).observe($('#variacoes'), { childList: true });
     desenharGrade();
+    $('#p-maker').addEventListener('input', (e) => { const a = $('#abrir-maker'), v = e.target.value.trim(); a.hidden = !/^https?:\/\//i.test(v); if (!a.hidden) a.href = v; });
     const catCampo = CategoriaCampo.montar($('#p-cat'), categorias());
     $('#add-var').onclick = () => { $('#variacoes').insertAdjacentHTML('beforeend', linhaVariacao('', '')); $('#variacoes .var:last-child input').focus(); };
     $('#add-pers').onclick = () => { $('#pers-campos').insertAdjacentHTML('beforeend', linhaPers({ rotulo: '', max: 20, obrigatorio: true })); $('#pers-campos .pers:last-child input').focus(); };
@@ -203,7 +207,7 @@ window.ProdutoForm = (() => {
       if (!catCampo.valida()) return toast('Categoria nova: clique em “Criar categoria” (ou escolha uma existente).');
       const corpo = {
         nome: $('#p-nome').value, preco: $('#p-preco').value, categoria: $('#p-cat').value, prazo_dias: $('#p-prazo').value,
-        descricao: $('#p-desc').value, cores: $('#p-cores').value, estoque: $('#p-estoque').value, estoque_grade: !$('#estoque-grade').hidden ? gradeValores : undefined,
+        descricao: $('#p-desc').value, makerworld_url: $('#p-maker').value, cores: $('#p-cores').value, estoque: $('#p-estoque').value, estoque_grade: !$('#estoque-grade').hidden ? gradeValores : undefined,
         peso_g: $('#p-peso').value, largura_cm: $('#p-larg').value, altura_cm: $('#p-alt').value, comprimento_cm: $('#p-comp').value,
         ativo: $('#p-ativo').checked, destaque: $('#p-dest').checked,
         promo_pct: $('#p-promo').value, promo_ate: $('#p-promo-ate').value, preco_revenda: $('#p-revenda').value,

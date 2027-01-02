@@ -28,6 +28,7 @@ export const TABELAS_MYSQL = [
     personalizacao ${V(100)},
     personalizacao_max INT DEFAULT 20,
     personalizacao_campos TEXT, -- JSON [{rotulo, max, obrigatorio}]
+    makerworld_url TEXT, -- link do modelo no MakerWorld (uso interno)
     estoque_grade TEXT, -- estoque por combinação {"Tamanho|Cor": qtd}; vazio = um estoque só
     ml_item_id TEXT, -- 1 ou mais códigos MLB separados por vírgula (cores e tamanhos do mesmo produto importados juntos; até 30 códigos)
     tiktok_item_id TEXT, -- código do produto no TikTok Shop

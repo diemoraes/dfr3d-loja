@@ -80,7 +80,7 @@
       b = document.createElement('button'); b.type = 'button'; b.className = 'barra-venda';
       b.onclick = () => {
         const f = c.querySelector(alvo);
-        if (f.classList.contains('recolhido')) { carrinhoRecolhido = false; f.classList.remove('recolhido'); f.querySelector('.cab-carrinho')?.setAttribute('aria-expanded', 'true'); }
+        if (f.classList.contains('recolhido')) { carrinhoRecolhido = false; f.classList.remove('recolhido'); f.closest('.pdv')?.classList.remove('carrinho-fechado'); f.querySelector('.cab-carrinho')?.setAttribute('aria-expanded', 'true'); }
         f.scrollIntoView({ behavior: 'smooth', block: 'start' });
       };
       c.append(b);
@@ -119,9 +119,45 @@
         : `<strong>${p.variacoes.length ? 'a partir de ' : ''}${brl(p.preco_cents)}</strong>${p.promo_pct ? ` <span class="suave" style="font-size:.78rem">-${p.promo_pct}%</span>` : ''}`;
       const rep = modo === 'pdv' && me.papel === 'vendedora' ? (p.preco_revenda_cents === null ? '<div class="suave" style="font-size:.78rem">sem valor de revenda</div>' : `<div class="suave" style="font-size:.78rem">loja ${brl(p.preco_revenda_cents)} · fica ${brl(p.preco_cents - p.preco_revenda_cents)}</div>`) : '';
       const estoque = modo === 'pdv' && !p.sob_demanda ? `<div class="suave" style="font-size:.78rem">${p.estoque > 0 ? `${p.estoque} em estoque` : '📦 Esgotado · vira encomenda'}</div>` : '';
-      return `<button type="button" class="card-pdv ${esgotado ? 'esgotado' : ''}" data-produto="${p.id}">
-        <div class="mini-foto">${foto(p.imagens[0])}</div><div class="nome">${esc(p.nome)}</div>${preco}${rep}${estoque}</button>`;
+      // O cartão não adiciona sozinho: "Detalhes" mostra tudo do produto e "Adicionar" manda para o carrinho
+      return `<div class="card-pdv ${esgotado ? 'esgotado' : ''}">
+        <div class="mini-foto" data-detalhes="${p.id}" style="cursor:pointer">${foto(p.imagens[0])}</div><div class="nome">${esc(p.nome)}</div>${preco}${rep}${estoque}
+        <div class="acoes-card"><button type="button" class="btn pequeno contorno" data-detalhes="${p.id}" aria-label="Ver detalhes de ${esc(p.nome)}"><span>🔍 Detalhes</span></button>
+          <button type="button" class="btn pequeno" data-produto="${p.id}" aria-label="Adicionar ${esc(p.nome)} ao carrinho"><span>+ Adicionar</span></button></div></div>`;
     }).join('');
+  }
+
+  /** Tudo sobre o produto (fotos, preços por tamanho, cores, estoque por combinação, prazo…) e o botão de adicionar ao carrinho. */
+  function detalhesProduto(p, modo, aoMudar) {
+    if (!p) return;
+    const vendedora = me.papel === 'vendedora' && modo === 'pdv';
+    const grade = p.estoque_grade || {}, porGrade = Object.keys(grade).length > 0;
+    const tamanhos = p.variacoes.length ? p.variacoes.map((v) => v.nome) : [''], cores = p.cores.length ? p.cores : [''];
+    const estoqueTam = (t) => (p.estoque === null ? 'sob demanda' : porGrade ? cores.reduce((n, c) => n + (Number(grade[`${t}|${c}`]) || 0), 0) : p.variacoes.length ? '—' : p.estoque);
+    const precoLoja = (v) => (v ? v.preco_cents : p.preco_cents);
+    const repasse = (v) => (v ? v.preco_revenda_cents : p.preco_revenda_cents);
+    const fotos = p.imagens.length ? p.imagens : [''];
+    abrirGaveta(`<span class="etiqueta">${esc(p.categoria || 'Produto')}</span><h2>${esc(p.nome)}</h2>
+      <div class="detalhe-foto">${foto(fotos[0])}</div>
+      ${fotos.length > 1 ? `<div class="detalhe-fotos">${fotos.map((f, i) => `<button type="button" data-foto="${esc(f)}" class="${i === 0 ? 'ativa' : ''}" aria-label="Foto ${i + 1}">${foto(f)}</button>`).join('')}</div>` : ''}
+      <div class="detalhe-linha"><span class="suave">Preço</span><strong>${p.variacoes.length ? 'a partir de ' : ''}${brl(usaRevenda(modo) ? p.preco_revenda_cents : p.preco_cents)}</strong>${p.promo_pct ? ` <span class="suave">(promoção -${p.promo_pct}%)</span>` : ''}</div>
+      ${vendedora ? `<div class="detalhe-linha"><span class="suave">Valor de revenda (loja recebe)</span><strong>${p.preco_revenda_cents === null ? 'não definido' : brl(p.preco_revenda_cents)}</strong></div>` : ''}
+      <div class="detalhe-linha"><span class="suave">Estoque</span><strong>${p.estoque === null ? 'Feito sob demanda' : `${p.estoque} no total`}</strong></div>
+      ${p.prazo_dias ? `<div class="detalhe-linha"><span class="suave">Prazo de produção</span><strong>${p.prazo_dias} dia(s)</strong></div>` : ''}
+      ${p.variacoes.length ? `<h3>${esc(p.variacao_rotulo)}</h3><div class="tabela-wrap"><table><thead><tr><th>${esc(p.variacao_rotulo)}</th><th>Preço</th>${vendedora ? '<th>Revenda</th><th>Fica com você</th>' : ''}<th>Estoque</th></tr></thead><tbody>
+        ${p.variacoes.map((v) => `<tr><td>${esc(v.nome)}</td><td>${brl(usaRevenda(modo) ? repasse(v) : precoLoja(v))}</td>${vendedora ? `<td>${repasse(v) === null ? '—' : brl(repasse(v))}</td><td>${repasse(v) === null ? '—' : brl(precoLoja(v) - repasse(v))}</td>` : ''}<td>${estoqueTam(v.nome)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      ${p.cores.length ? `<h3>Cores</h3><div class="caixas-cor">${p.cores.map((c) => `<span class="caixa-cor">${esc(c)}</span>`).join('')}</div>` : ''}
+      ${porGrade ? `<h3>Estoque por ${p.variacoes.length ? 'tamanho' : ''}${p.variacoes.length && p.cores.length ? ' e ' : ''}${p.cores.length ? 'cor' : ''}</h3><div class="tabela-wrap"><table><thead><tr><th></th>${cores.map((c) => `<th>${esc(c || '—')}</th>`).join('')}</tr></thead><tbody>
+        ${tamanhos.map((t) => `<tr><th>${esc(t || '—')}</th>${cores.map((c) => { const n = Number(grade[`${t}|${c}`]) || 0; return `<td class="${n ? '' : 'vermelho'}">${n}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>` : ''}
+      ${(p.personalizacao_campos || []).length ? `<h3>Personalização</h3><p>${p.personalizacao_campos.map((c) => esc(c.rotulo) + (c.obrigatorio ? '' : ' (opcional)')).join(' · ')}</p>` : ''}
+      ${p.descricao ? `<h3>Descrição</h3><p style="white-space:pre-wrap">${esc(p.descricao)}</p>` : ''}
+      <div class="acoes-gaveta"><button type="button" class="btn" id="det-adicionar"><span>+ Adicionar ${modo === 'pdv' ? 'ao carrinho' : 'à encomenda'}</span></button></div>`);
+    $('#gaveta-conteudo').querySelector('.detalhe-fotos')?.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-foto]'); if (!b) return;
+      $('#gaveta-conteudo .detalhe-foto').innerHTML = foto(b.dataset.foto);
+      $('#gaveta-conteudo').querySelectorAll('.detalhe-fotos button').forEach((x) => x.classList.toggle('ativa', x === b));
+    });
+    $('#det-adicionar').onclick = () => { fecharGaveta(); escolher(p, modo, aoMudar); };
   }
 
   function ligarGrade(el, lista, modo, aoMudar) {
@@ -132,6 +168,8 @@
     filtrar();
     $('#busca').oninput = filtrar;
     $('#grade').onclick = (e) => {
+      const det = e.target.closest('[data-detalhes]');
+      if (det) return detalhesProduto(lista.find((p) => p.id === Number(det.dataset.detalhes)), modo, aoMudar);
       const b = e.target.closest('[data-produto]');
       if (b) escolher(lista.find((p) => p.id === Number(b.dataset.produto)), modo, aoMudar);
     };
@@ -359,7 +397,7 @@
     c.innerHTML = `
       <div class="cabecalho"><h1>PDV</h1><input id="busca" type="search" placeholder="Buscar produto" style="width:260px" autocomplete="off"></div>
       ${socio ? '' : '<p class="ajuda" style="margin-top:-.8rem">Os valores são o seu preço de revenda. Cada venda entra no seu histórico de encomendas como <b>Entregue</b>.</p>'}
-      <div class="pdv">
+      <div class="pdv ${carrinhoRecolhido ? 'carrinho-fechado' : ''}" id="pdv-area">
         <div class="grade-pdv" id="grade"></div>
         <form class="caixa carrinho-pdv ${carrinhoRecolhido ? 'recolhido' : ''}" id="form-pdv">
           <button type="button" class="cab-carrinho" id="retrair-carrinho" aria-expanded="${!carrinhoRecolhido}"><span>🛒 Carrinho <span class="suave" id="resumo-carrinho"></span></span><span class="seta">▾</span></button>
@@ -378,6 +416,7 @@
           <div class="campo"><label for="pdv-obs">Observação <span class="suave">(opcional)</span></label><input id="pdv-obs" autocomplete="off"></div>
           <button class="btn bloco" id="finalizar"><span>Finalizar venda</span></button>
         </form>
+        <button type="button" class="carrinho-alca" id="alca-carrinho" aria-label="Recolher o carrinho"><span class="a-seta">›</span><span>🛒</span><span class="a-n" id="a-n"></span></button>
       </div>
       <h2 style="margin-top:2rem">Vendas de hoje ${socio ? '' : '(suas)'}</h2>
       <div class="cards-resumo">
@@ -416,6 +455,7 @@
             <div class="linha"><span><b>Fica com você</b></span><span><b>${falta ? '—' : brl(sub - rep)}</b></span></div>`;
         })()}`;
       const nItens = carrinho.pdv.reduce((n, i) => n + i.quantidade, 0);
+      $('#a-n').textContent = nItens || '';
       $('#resumo-carrinho').textContent = nItens ? `· ${nItens} ${nItens === 1 ? 'item' : 'itens'} · ${brl(Math.max(sub - descontoCupom - desc, 0))}` : '· vazio';
       atualizarSaldo(Math.max(sub - descontoCupom - desc, 0));
       barraVenda(c, 'pdv', '#form-pdv');
@@ -448,11 +488,16 @@
     ligarGrade(c, catalogo, 'pdv', atualizar);
     ligarQuantidades($('#itens-pdv'), 'pdv', atualizar);
     $('#pdv-desc')?.addEventListener('input', totais);
-    $('#retrair-carrinho').onclick = () => {
-      carrinhoRecolhido = !carrinhoRecolhido;
+    const aplicarRecolhido = () => {
       $('#form-pdv').classList.toggle('recolhido', carrinhoRecolhido);
+      $('#pdv-area').classList.toggle('carrinho-fechado', carrinhoRecolhido);
       $('#retrair-carrinho').setAttribute('aria-expanded', String(!carrinhoRecolhido));
+      $('#alca-carrinho').querySelector('.a-seta').textContent = carrinhoRecolhido ? '‹' : '›';
+      $('#alca-carrinho').setAttribute('aria-label', carrinhoRecolhido ? 'Abrir o carrinho' : 'Recolher o carrinho');
     };
+    $('#retrair-carrinho').onclick = () => { carrinhoRecolhido = !carrinhoRecolhido; aplicarRecolhido(); };
+    $('#alca-carrinho').onclick = () => { carrinhoRecolhido = !carrinhoRecolhido; aplicarRecolhido(); };
+    aplicarRecolhido();
     c.querySelector('.formas-pdv').onclick = (e) => {
       const b = e.target.closest('[data-forma]'); if (!b) return;
       formaPdv = b.dataset.forma;
