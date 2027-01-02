@@ -159,11 +159,14 @@ export function rotasVendas(r) {
     const email = limpar(b.email, 160).toLowerCase();
     const cpf = soDigitos(b.cpf).slice(0, 11);
     exigir(nome.length >= 2, 'Informe o nome do cliente.');
-    exigir(telefone.length >= 10, 'Informe o WhatsApp com DDD.');
+    exigir(!telefone || telefone.length >= 10, 'WhatsApp inválido: informe com DDD (ou deixe em branco).');
     exigir(!email || emailValido(email), 'E-mail inválido.');
     exigir(!cpf || cpfValido(cpf), 'CPF inválido.');
-    const existente = db.prepare(`SELECT id, nome, telefone, email FROM clientes WHERE telefone = ? ${email ? 'OR email = ?' : ''} ${cpf ? 'OR cpf = ?' : ''} LIMIT 1`)
-      .get(telefone, ...(email ? [email] : []), ...(cpf ? [cpf] : []));
+    // Só procura repetido pelo que foi informado (WhatsApp, e-mail ou CPF); sem nenhum deles, é um cliente novo
+    const chaves = [telefone && ['telefone', telefone], email && ['email', email], cpf && ['cpf', cpf]].filter(Boolean);
+    const existente = chaves.length
+      ? db.prepare(`SELECT id, nome, telefone, email FROM clientes WHERE ${chaves.map(([c]) => `${c} = ?`).join(' OR ')} LIMIT 1`).get(...chaves.map(([, v]) => v))
+      : null;
     if (existente) return sendJson(res, 200, { ...clienteParaVenda(existente, u), existente: true });
     const id = Number(db.prepare('INSERT INTO clientes (nome, telefone, email, cpf) VALUES (?, ?, ?, ?)').run(nome, telefone, email || null, cpf).lastInsertRowid);
     sendJson(res, 201, clienteParaVenda(db.prepare('SELECT id, nome, telefone, email FROM clientes WHERE id = ?').get(id), u));

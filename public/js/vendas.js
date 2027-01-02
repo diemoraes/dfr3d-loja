@@ -269,7 +269,7 @@
       abrirGaveta(`<span class="etiqueta">Novo cliente</span><h2>Cadastrar cliente</h2>
         <form id="form-cliente" autocomplete="off">
           <div class="campo"><label for="nc-nome">Nome</label><input id="nc-nome" value="${esc(nome)}" required autocapitalize="words"></div>
-          <div class="campo"><label for="nc-tel">WhatsApp com DDD</label><input id="nc-tel" value="${esc(telefone)}" inputmode="tel" required placeholder="(12) 99999-9999"></div>
+          <div class="campo"><label for="nc-tel">WhatsApp com DDD <span class="suave">(opcional)</span></label><input id="nc-tel" value="${esc(telefone)}" inputmode="tel" placeholder="(12) 99999-9999"></div>
           <div class="linha-campos">
             <div class="campo"><label for="nc-email">E-mail <span class="suave">(opcional)</span></label><input id="nc-email" type="email" inputmode="email" autocapitalize="none"></div>
             <div class="campo"><label for="nc-cpf">CPF <span class="suave">(opcional)</span></label><input id="nc-cpf" inputmode="numeric"></div>
@@ -610,7 +610,7 @@
   // ---------- Minha senha ----------
   // ---------- Produção (quadro, insumos, impressoras: public/js/producao.js) ----------
   const producao = () => Producao.abrir({ api, esc, brl, data: (s) => (s ? new Date(s.replace(' ', 'T')).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : ''),
-    toast, abrirGaveta, fecharGaveta, conteudo: $('#conteudo'), produtosUrl: '/api/vendas/produtos', semImportar: true });
+    toast, abrirGaveta, fecharGaveta, conteudo: $('#conteudo'), produtosUrl: '/api/admin/produtos', semImportar: true });
 
   // ---------- Produtos: a vendedora cadastra e edita (sem excluir) ----------
   const reduzirFoto = (arquivo) => new Promise((ok, falha) => {
@@ -630,7 +630,7 @@
   let categoriasLoja = [];
   async function produtos() {
     const c = $('#conteudo');
-    const lista = await api('/api/vendas/produtos');
+    const lista = await api('/api/admin/produtos');
     categoriasLoja = lista.map((p) => p.categoria);
     let termo = '';
     const linhas = () => {
@@ -638,7 +638,7 @@
       const vis = lista.filter((p) => !t || semAcento(`${p.nome} ${p.categoria}`).includes(t));
       $('#lista-produtos').innerHTML = vis.length ? vis.map((p) => `<button type="button" class="card-pdv" data-produto="${p.id}">
         <div class="mini-foto">${foto(p.imagens[0])}</div><div class="nome">${esc(p.nome)}</div>
-        <strong>${brl(p.preco_base_cents)}</strong><div class="suave" style="font-size:.78rem">${p.preco_revenda_cents ? `repasse ${brl(p.preco_revenda_cents)}` : 'sem repasse definido'}</div></button>`).join('')
+        <strong>${brl(p.preco_base_cents)}</strong><div class="suave" style="font-size:.78rem">${p.estoque === null ? 'sob demanda' : `${p.estoque} em estoque`}</div></button>`).join('')
         : '<div class="caixa vazio"><p class="suave">Nenhum produto encontrado.</p></div>';
     };
     c.innerHTML = `<div class="cabecalho"><h1>Produtos</h1><button class="btn" id="novo-produto"><span>+ Novo produto</span></button></div>
@@ -649,84 +649,9 @@
     $('#novo-produto').onclick = () => formProduto(null);
   }
 
-  function formProduto(p) {
-    const novo = !p;
-    p ||= { nome: '', categoria: '', descricao: '', preco_base_cents: 0, preco_revenda_cents: null, cores_texto: '', estoque: null, sob_demanda: true, prazo_dias: 5,
-      peso_g: 200, largura_cm: 10, altura_cm: 10, comprimento_cm: 10, variacoes_brutas: [], variacao_rotulo: 'Tamanho', arquivos_imagens: [], ml_item_id: '', tiktok_item_id: '' };
-    const canal = p.ml_item_id || p.tiktok_item_id;
-    abrirGaveta(`<span class="etiqueta">${novo ? 'Novo produto' : 'Editar produto'}</span><h2>${esc(p.nome || 'Cadastrar produto')}</h2>
-      <label>Fotos <span class="suave">(a primeira é a capa)</span></label>
-      <div class="fotos-produto" id="fotos">${p.arquivos_imagens.map((f, i) => `<div class="f"><img src="/uploads/${esc(f)}" alt="">${i === 0 ? '<span class="capa">CAPA</span>' : ''}</div>`).join('')}<span id="fotos-novas" style="display:contents"></span>
-        <label class="add">+ Fotos<input type="file" id="nova-foto" accept="image/*" multiple hidden></label></div>
-      <form id="form-produto">
-        <div class="campo"><label for="p-nome">Nome</label><input id="p-nome" value="${esc(p.nome)}" required maxlength="120"></div>
-        <div class="linha-campos">
-          <div class="campo"><label for="p-cat">Categoria</label><input id="p-cat" value="${esc(p.categoria)}" maxlength="60"></div>
-          <div class="campo"><label for="p-prazo">Prazo (dias)</label><input id="p-prazo" type="number" min="0" value="${p.prazo_dias ?? 0}"></div>
-        </div>
-        <div class="linha-campos">
-          <div class="campo"><label for="p-preco">Preço da loja (R$)</label><input id="p-preco" inputmode="decimal" value="${p.preco_base_cents ? reaisInput(p.preco_base_cents) : ''}" ${canal ? 'readonly title="Produto anunciado no ML/TikTok: só os sócios mudam o preço"' : ''} required></div>
-          <div class="campo"><label for="p-revenda">Repasse à loja (R$) <span class="suave">(opcional)</span></label><input id="p-revenda" inputmode="decimal" value="${p.preco_revenda_cents ? reaisInput(p.preco_revenda_cents) : ''}" placeholder="Ex.: 40,00"></div>
-        </div>
-        ${canal ? '<p class="ajuda">Anunciado no Mercado Livre/TikTok: o preço da loja só os sócios alteram.</p>' : ''}
-        <div class="campo"><label for="p-desc">Descrição</label><textarea id="p-desc">${esc(p.descricao)}</textarea></div>
-        <div class="campo"><label for="p-cores">Cores <span class="suave">(separe por vírgula)</span></label><input id="p-cores" value="${esc(p.cores_texto)}" placeholder="Preto, Branco"></div>
-        <div class="campo"><label for="p-var-rot">Opções com preço diferente <span class="suave">(opcional)</span></label>
-          <input id="p-var-rot" value="${esc(p.variacao_rotulo)}" placeholder="Nome da opção: Tamanho, Modelo…">
-          <textarea id="p-vars" rows="3" placeholder="Uma por linha: nome = preço&#10;Pequeno = 25,00&#10;Grande = 40,00" ${canal ? '' : ''}>${esc((p.variacoes_brutas || []).map((v) => `${v.nome} = ${reaisInput(v.preco_cents)}`).join('\n'))}</textarea></div>
-        <div class="linha-campos">
-          <div class="campo"><label class="toggle"><input type="checkbox" id="p-sob" ${p.sob_demanda ? 'checked' : ''}> Feito sob demanda (sem limite de estoque)</label></div>
-          <div class="campo"><label for="p-estoque">Estoque</label><input id="p-estoque" type="number" min="0" value="${p.estoque ?? ''}" ${p.sob_demanda ? 'disabled' : ''}></div>
-        </div>
-        <label>Embalagem para o frete</label>
-        <div class="linha-campos" style="--cols:4">
-          <div class="campo"><label for="p-peso" class="suave">Peso (g)</label><input id="p-peso" type="number" min="1" value="${p.peso_g}"></div>
-          <div class="campo"><label for="p-larg" class="suave">Larg. (cm)</label><input id="p-larg" type="number" min="1" value="${p.largura_cm}"></div>
-          <div class="campo"><label for="p-alt" class="suave">Alt. (cm)</label><input id="p-alt" type="number" min="1" value="${p.altura_cm}"></div>
-          <div class="campo"><label for="p-comp" class="suave">Comp. (cm)</label><input id="p-comp" type="number" min="1" value="${p.comprimento_cm}"></div>
-        </div>
-        <div class="acoes-gaveta"><button class="btn"><span>${novo ? 'Criar produto' : 'Salvar'}</span></button></div>
-      </form>`);
-    const catCampo = CategoriaCampo.montar($('#p-cat'), categoriasLoja);
-    $('#p-sob').onchange = (e) => { $('#p-estoque').disabled = e.target.checked; if (!e.target.checked && !$('#p-estoque').value) $('#p-estoque').value = 1; };
-    const pendentes = []; // produto novo: as fotos sobem depois que ele é criado
-    $('#nova-foto')?.addEventListener('change', async (ev) => {
-      if (novo) {
-        for (const arquivo of ev.target.files) {
-          pendentes.push(arquivo);
-          $('#fotos-novas').insertAdjacentHTML('beforeend', `<div class="f"><img src="${URL.createObjectURL(arquivo)}" alt="">${pendentes.length === 1 ? '<span class="capa">CAPA</span>' : ''}</div>`);
-        }
-        ev.target.value = '';
-        return;
-      }
-      let atual = p;
-      for (const arquivo of ev.target.files) {
-        try { atual = await api(`/api/vendas/produtos/${p.id}/imagens`, { method: 'POST', body: { dados: await reduzirFoto(arquivo) } }); }
-        catch (err) { toast(err.message); }
-      }
-      formProduto(atual); produtos();
-    });
-    $('#form-produto').onsubmit = async (ev) => {
-      ev.preventDefault();
-      if (!catCampo.valida()) return toast('Categoria nova: clique em “Criar categoria” (ou escolha uma existente).');
-      const variacoes = $('#p-vars').value.split('\n').map((l) => l.split('=')).filter((x) => x[0].trim()).map(([n, v]) => ({ nome: n.trim(), preco: (v || '').trim() }));
-      const corpo = { nome: $('#p-nome').value, categoria: $('#p-cat').value, prazo_dias: $('#p-prazo').value, preco: $('#p-preco').value, preco_revenda: $('#p-revenda').value,
-        descricao: $('#p-desc').value, cores: $('#p-cores').value, estoque: $('#p-sob').checked ? '' : $('#p-estoque').value,
-        peso_g: $('#p-peso').value, largura_cm: $('#p-larg').value, altura_cm: $('#p-alt').value, comprimento_cm: $('#p-comp').value,
-        variacao_rotulo: $('#p-var-rot').value, variacoes, personalizacao_campos: p.personalizacao_campos || [] };
-      try {
-        const salvo = await api(novo ? '/api/vendas/produtos' : '/api/vendas/produtos/' + p.id, { method: novo ? 'POST' : 'PUT', body: corpo });
-        let final = salvo;
-        for (const arquivo of pendentes) {
-          try { final = await api(`/api/vendas/produtos/${salvo.id}/imagens`, { method: 'POST', body: { dados: await reduzirFoto(arquivo) } }); }
-          catch (err) { toast(err.message); }
-        }
-        toast(novo ? 'Produto criado!' : 'Produto salvo.');
-        produtos();
-        if (novo && !pendentes.length) formProduto(final); else fecharGaveta();
-      } catch (err) { toast(err.message); }
-    };
-  }
+  // Mesma ficha do painel dos sócios (tamanhos, cores, promoção, fotos…), sem excluir nem os botões do ML/TikTok
+  const formProduto = (p) => ProdutoForm.abrir(p, { api, esc, brl, toast, abrirGaveta, fecharGaveta, reduzirFoto, reaisTexto: (c) => (c === null || c === undefined ? '' : reaisInput(c)),
+    categorias: () => categoriasLoja, aoMudar: produtos, canais: false, podeExcluir: false });
 
   // ---------- Perfil da vendedora: o que vendeu e o que recebeu ----------
   async function perfil() {

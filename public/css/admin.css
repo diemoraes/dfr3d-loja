@@ -201,3 +201,9 @@ tbody tr:hover { background: var(--painel); }
 .pagamento-entrega { border: 1px solid var(--amarelo); border-radius: 10px; padding: .6rem .8rem; margin: .4rem 0 .6rem; font-size: .9rem; }
 .pagamento-entrega .entregar-linha input { width: 110px; }
 .pagamento-entrega select { width: auto; }
+
+/* Cores do produto em caixinhas */
+.caixas-cor { display: flex; flex-wrap: wrap; gap: .4rem; }
+.caixa-cor { background: var(--painel); border: 1px solid var(--linha); color: var(--suave); border-radius: 8px; padding: .45rem .8rem; font: inherit; font-size: .88rem; cursor: pointer; }
+.caixa-cor:hover { color: #fff; border-color: #fff; }
+.caixa-cor.ativa { background: var(--vermelho); border-color: var(--vermelho); color: #fff; font-weight: 600; }

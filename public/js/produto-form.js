@@ -1,0 +1,230 @@
+// Ficha do produto (cadastro e edição): usada no painel dos sócios e em /vendas pela vendedora.
+// Uso: ProdutoForm.abrir(produto|null, { api, esc, brl, toast, abrirGaveta, fecharGaveta, reduzirFoto, reaisTexto, categorias(), aoMudar(), canais, podeExcluir })
+//   canais: mostra os botões de Mercado Livre/TikTok (só sócios) · podeExcluir: botão "Excluir produto" (só sócios)
+window.ProdutoForm = (() => {
+  // Precisam do esc do contexto: são preenchidas em abrir()
+  let esc = (t) => t;
+  function linhaPers(c) {
+    return `<div class="pers linha-campos" style="--cols:4;align-items:end;margin-top:.5rem"><div class="campo" style="margin:0"><input name="pr" value="${esc(c.rotulo)}" placeholder="Ex.: Nome do pet"></div>
+      <div class="campo" style="margin:0"><input name="pm" type="number" min="1" max="200" value="${c.max || 20}" title="Máx. de caracteres"></div>
+      <label class="toggle" style="margin:0"><input type="checkbox" name="po" ${c.obrigatorio === false ? '' : 'checked'}> obrigatório</label>
+      <div><button type="button" class="link-btn" data-rm-pers>remover</button></div></div>`;
+  }
+
+  function linhaVariacao(nome, preco) {
+    return `<div class="var linha-campos" style="--cols:3;align-items:end;margin-top:.5rem"><div class="campo" style="margin:0"><input name="vn" value="${esc(nome)}" placeholder="Ex.: Médio (15 cm)"></div>
+      <div class="campo" style="margin:0"><input name="vp" value="${esc(preco)}" inputmode="decimal" placeholder="Preço R$"></div><div><button type="button" class="link-btn" data-rm>remover</button></div></div>`;
+  }
+
+
+  function abrir(p, ctx) {
+    esc = ctx.esc;
+    const { api, brl, toast, abrirGaveta, fecharGaveta, reduzirFoto, reaisTexto, categorias, aoMudar, canais, podeExcluir } = ctx;
+    const $ = (sel) => document.querySelector(sel);
+    const editarProduto = (x) => abrir(x, ctx), produtos = () => aoMudar();
+    const novo = !p;
+    p = p || { variacoes: [], variacao_rotulo: 'Tamanho', personalizacao: '', personalizacao_max: 20, personalizacao_campos: [], ml_item_id: '', tiktok_item_id: '', nome: '', descricao: '', categoria: '', preco_cents: null, estoque: 0, prazo_dias: 3, cores_texto: '', peso_g: 200, largura_cm: 15, altura_cm: 10, comprimento_cm: 15, ativo: true, destaque: false, imagens: [], arquivos_imagens: [] };
+    abrirGaveta(`
+      <span class="etiqueta">${novo ? 'Novo produto' : 'Editar produto'}</span><h2>${esc(p.nome || 'Novo produto')}</h2>
+      ${`<label>Fotos <span class="suave">(a primeira é a capa${novo ? '' : ' · clique na ★ para trocar'})</span></label>
+        <div class="fotos-produto" id="fotos">${p.arquivos_imagens.map((f, i) => `<div class="f"><img src="/uploads/${esc(f)}" alt="">${i === 0 ? '<span class="capa">CAPA</span>' : `<button type="button" title="Tornar capa" data-capa="${esc(f)}" style="right:32px">★</button>`}<button type="button" data-remover="${esc(f)}" title="Remover">×</button></div>`).join('')}<span id="fotos-novas" style="display:contents"></span>
+        <label class="add">+ Fotos<input type="file" id="nova-foto" accept="image/*" multiple hidden></label></div>`}
+      <form id="form-produto">
+        <div class="campo"><label for="p-nome">Nome</label><input id="p-nome" value="${esc(p.nome)}" required></div>
+        <div class="linha-campos" style="--cols:3">
+          <div class="campo"><label for="p-preco">Preço (R$)</label><input id="p-preco" inputmode="decimal" value="${reaisTexto(p.preco_base_cents ?? p.preco_cents)}" placeholder="0,00"></div>
+          <div class="campo"><label for="p-cat">Categoria</label><input id="p-cat" value="${esc(p.categoria)}" placeholder="Ex.: Decoração"></div>
+          <div class="campo"><label for="p-prazo">Dias p/ produzir</label><input id="p-prazo" type="number" min="0" value="${p.prazo_dias}"></div>
+        </div>
+        <div class="campo"><label for="p-revenda">Preço de revenda (R$) <span class="suave">(opcional — só produtos com esse preço aparecem para a revenda)</span></label><input id="p-revenda" inputmode="decimal" value="${reaisTexto(p.preco_revenda_cents)}" placeholder="Ex.: 40,00">
+          <div class="ajuda">Com opções de preço diferente, vale para a opção mais barata e as outras seguem a mesma proporção.</div></div>
+        <div class="campo"><label for="p-desc">Descrição</label><textarea id="p-desc">${esc(p.descricao)}</textarea></div>
+        <div class="campo"><label>Cores <span class="suave">(toque para marcar as que existem; o cliente escolhe uma · nenhuma marcada = sem escolha de cor)</span></label>
+          <input id="p-cores" type="hidden" value="${esc(p.cores_texto)}">
+          <div class="caixas-cor" id="cores-caixas"></div>
+          <div class="copiar" style="margin-top:.5rem"><input id="cor-nova" placeholder="Outra cor (ex.: Azul petróleo)" maxlength="40" autocomplete="off"><button type="button" class="btn pequeno contorno" id="cor-add"><span>+ Adicionar</span></button></div></div>
+        <div class="linha-campos" style="--cols:3">
+          <div class="campo"><label for="p-promo">Promoção (% de desconto)</label><input id="p-promo" type="number" min="0" max="90" value="${p.promo_pct_config || ''}" placeholder="0 = sem promoção"></div>
+          <div class="campo"><label for="p-promo-ate">Promoção válida até</label><input id="p-promo-ate" type="date" value="${esc(p.promo_ate_config || '')}"></div>
+          <div class="campo"><label class="suave">&nbsp;</label><div class="ajuda" style="margin-top:.7rem">${p.promo_pct ? `Em promoção agora: <strong style="color:#4ade80">-${p.promo_pct}%</strong>` : 'Aparece em “Promoções” com o preço riscado.'}</div></div>
+        </div>
+        <details class="caixa" style="padding:1rem;margin-bottom:1rem" open>
+          <summary style="cursor:pointer;font-weight:600">Tamanhos (preço por tamanho) e personalização</summary>
+          <div class="campo" style="margin-top:1rem"><label for="p-var-rot">Nome da opção de tamanho</label><input id="p-var-rot" value="${esc(p.variacao_rotulo)}" placeholder="Tamanho, Modelo, Kit…"></div>
+          <div id="variacoes">${(p.variacoes_brutas || p.variacoes).map((v) => linhaVariacao(v.nome, reaisTexto(v.preco_cents))).join('')}</div>
+          <button type="button" class="link-btn" id="add-var">+ adicionar tamanho (ex.: P / M / G)</button>
+          <p class="ajuda">Com opções cadastradas, o preço de cada uma substitui o preço acima.</p>
+          <div style="margin-top:1rem"><label>Campos de personalização <span class="suave">(opcional — o cliente preenche na ficha; ex.: Nome, Telefone)</span></label>
+            <div id="pers-campos">${(p.personalizacao_campos || []).map((c) => linhaPers(c)).join('')}</div>
+            <button type="button" class="link-btn" id="add-pers">+ adicionar campo de personalização</button>
+          </div>
+        </details>
+        <div class="linha-campos">
+          <div class="campo"><label for="p-estoque">Estoque</label><input id="p-estoque" type="number" min="0" value="${p.estoque ?? ''}" placeholder="0" ${novo ? 'required' : ''}>
+            ${!novo && p.estoque === null ? '<div class="ajuda">Sem controle de estoque (feito sob demanda). Digite uma quantidade para controlar.</div>' : ''}</div>
+        </div>
+        <label>Embalagem para o frete</label>
+        <div class="linha-campos" style="--cols:4">
+          <div class="campo"><label for="p-peso" class="suave">Peso (g)</label><input id="p-peso" type="number" min="1" value="${p.peso_g}"></div>
+          <div class="campo"><label for="p-larg" class="suave">Largura (cm)</label><input id="p-larg" type="number" min="1" value="${p.largura_cm}"></div>
+          <div class="campo"><label for="p-alt" class="suave">Altura (cm)</label><input id="p-alt" type="number" min="1" value="${p.altura_cm}"></div>
+          <div class="campo"><label for="p-comp" class="suave">Comprimento (cm)</label><input id="p-comp" type="number" min="1" value="${p.comprimento_cm}"></div>
+        </div>
+        <div class="campo"><label for="p-ml">Anúncio no Mercado Livre <span class="suave">(opcional — sincroniza o estoque)</span></label>
+          <div class="copiar"><input id="p-ml" value="${esc(p.ml_item_id)}" placeholder="MLB1234567890, MLB0987654321"><button type="button" class="btn pequeno contorno" id="ver-ml"><span>Verificar</span></button></div>
+          <div class="ajuda" id="ml-info">Sincroniza o estoque (produtos com estoque controlado) e, ao mudar o preço, atualiza o anúncio se ele estiver em sincronia com a regra — preço ajustado à mão no ML não é sobrescrito. Um código por cor, separados por vírgula. Códigos de qualquer conta conectada; ao salvar, códigos novos são atribuídos à conta principal.</div></div>
+        <div class="campo"><label for="p-tiktok">Produto no TikTok Shop <span class="suave">(opcional — vínculo para a sincronização)</span></label>
+          <div class="copiar"><input id="p-tiktok" value="${esc(p.tiktok_item_id || '')}" placeholder="Ex.: 1729384756102938475"><button type="button" class="btn pequeno contorno" id="ver-tiktok"><span>Verificar</span></button></div>
+          <div class="ajuda" id="tiktok-info">Código numérico do produto no TikTok Shop. Produtos importados do TikTok já vêm vinculados. Ao mudar o preço, o TikTok atualiza sozinho se estiver em sincronia com a regra — preço ajustado à mão lá não é sobrescrito.</div>
+          ${novo ? '' : p.tiktok_item_id
+              ? '<div class="acoes-gaveta"><button type="button" class="btn pequeno contorno" id="sincronizar-tiktok"><span>🔄 Sincronizar com TikTok</span></button></div>'
+              : '<div class="acoes-gaveta"><button type="button" class="btn pequeno contorno" id="publicar-tiktok"><span>🎵 Publicar no TikTok</span></button></div>'}</div>
+        <div style="display:flex;gap:1.5rem;flex-wrap:wrap;margin:.5rem 0 1rem">
+          <label class="toggle"><input type="checkbox" id="p-ativo" ${p.ativo ? 'checked' : ''}> À venda na loja</label>
+          <label class="toggle"><input type="checkbox" id="p-dest" ${p.destaque ? 'checked' : ''}> Destaque na página inicial</label>
+        </div>
+        <div class="ajuda" id="preco-canais-info"></div>
+        <div class="acoes-gaveta">
+          <button class="btn"><span>${novo ? 'Criar produto' : 'Salvar'}</span></button>
+          ${novo ? '' : `<a class="btn contorno" href="/produto/${esc(p.slug)}" target="_blank"><span>Ver na loja ↗</span></a><button type="button" class="link-btn" id="excluir" style="margin-left:auto">Excluir produto</button>`}
+        </div>
+      </form>`);
+
+    if (!canais) ['#ver-ml', '#ver-tiktok', '#publicar-tiktok', '#sincronizar-tiktok'].forEach((sel) => { const b = $(sel); if (b) b.style.display = 'none'; });
+    if (!podeExcluir) $('#excluir')?.remove();
+    // Cores em caixinhas: as comuns sempre aparecem; as cores do produto e as digitadas entram na lista. Vai para o servidor separado por vírgula.
+    const COMUNS = ['Preto', 'Branco', 'Cinza', 'Vermelho', 'Azul', 'Verde', 'Amarelo', 'Laranja', 'Rosa', 'Roxo', 'Marrom', 'Dourado', 'Prata'];
+    const marcadas = new Set($('#p-cores').value.split(',').map((c) => c.trim()).filter(Boolean));
+    const todas = [...new Set([...COMUNS, ...marcadas])];
+    const desenharCores = () => {
+      $('#p-cores').value = [...marcadas].join(', ');
+      $('#cores-caixas').innerHTML = todas.map((c) => `<button type="button" class="caixa-cor ${marcadas.has(c) ? 'ativa' : ''}" data-cor="${esc(c)}" aria-pressed="${marcadas.has(c)}">${marcadas.has(c) ? '✓ ' : ''}${esc(c)}</button>`).join('');
+    };
+    $('#cores-caixas').onclick = (e) => { const b = e.target.closest('[data-cor]'); if (!b) return; marcadas.has(b.dataset.cor) ? marcadas.delete(b.dataset.cor) : marcadas.add(b.dataset.cor); desenharCores(); };
+    const addCor = () => {
+      const nome = $('#cor-nova').value.trim().replace(/,/g, ' ');
+      if (!nome) return;
+      const igual = todas.find((c) => c.toLowerCase() === nome.toLowerCase());
+      if (igual) marcadas.add(igual); else { todas.push(nome); marcadas.add(nome); }
+      $('#cor-nova').value = ''; desenharCores();
+    };
+    $('#cor-add').onclick = addCor;
+    $('#cor-nova').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addCor(); } };
+    desenharCores();
+    const catCampo = CategoriaCampo.montar($('#p-cat'), categorias());
+    $('#add-var').onclick = () => { $('#variacoes').insertAdjacentHTML('beforeend', linhaVariacao('', '')); $('#variacoes .var:last-child input').focus(); };
+    $('#add-pers').onclick = () => { $('#pers-campos').insertAdjacentHTML('beforeend', linhaPers({ rotulo: '', max: 20, obrigatorio: true })); $('#pers-campos .pers:last-child input').focus(); };
+    $('#pers-campos').onclick = (e) => { const b = e.target.closest('[data-rm-pers]'); if (b) b.closest('.pers').remove(); };
+    $('#variacoes').onclick = (e) => { const b = e.target.closest('[data-rm]'); if (b) b.closest('.var').remove(); };
+    $('#ver-ml').onclick = async () => {
+      const ids = $('#p-ml').value.split(',').map((x) => x.trim()).filter(Boolean); if (!ids.length) return;
+  $('#ml-info').textContent = 'Consultando…';
+  const linhas = [];
+  for (const id of ids) {
+    try { const a = await api('/api/admin/ml/anuncio/' + encodeURIComponent(id)); linhas.push(`✔ <a href="${esc(a.link)}" target="_blank">${esc(a.titulo)}</a> · ${a.quantidade} disponível(is) · ${esc(a.status)}${a.conta ? ` · conta ${esc(a.conta.apelido || String(a.conta.id))}` : ' · conta não conectada no painel'}`); }
+    catch (err) { linhas.push(`✖ ${esc(id)}: ${esc(err.message)}`); }
+  }
+  $('#ml-info').innerHTML = linhas.join('<br>');
+    };
+    $('#ver-tiktok').onclick = async () => {
+      const id = $('#p-tiktok').value.trim(); if (!id) return;
+      $('#tiktok-info').textContent = 'Consultando…';
+      try { const a = await api('/api/admin/tiktok/produto/' + encodeURIComponent(id));
+        $('#tiktok-info').innerHTML = `✔ ${esc(a.titulo)} · ${brl(a.preco_cents)} no TikTok · ${a.quantidade} em estoque · ${esc(a.status)}${a.variacoes > 1 ? ` · ${a.variacoes} variação(ões)` : ''}`; }
+      catch (err) { $('#tiktok-info').textContent = '✖ ' + err.message; }
+    };
+    const acaoTikTok = async (botao, rota, confirmacao, sucesso) => {
+      if (confirmacao && !confirm(confirmacao)) return;
+      botao.disabled = true;
+      $('#tiktok-info').textContent = 'Consultando o TikTok Shop…';
+      try {
+        const r = await api(rota, { method: 'POST', body: { ids: [p.id] } });
+        if (r.erros?.length) $('#tiktok-info').textContent = '✖ ' + r.erros.join(' · ');
+        else { $('#tiktok-info').innerHTML = sucesso(r); toast('TikTok Shop atualizado.'); }
+      } catch (err) { $('#tiktok-info').textContent = '✖ ' + err.message; }
+      botao.disabled = false;
+    };
+    $('#publicar-tiktok')?.addEventListener('click', (e) => acaoTikTok(e.currentTarget, '/api/admin/tiktok/publicar',
+                                                                         'Publicar este produto no TikTok Shop? Ele entra em auditoria do TikTok e o código fica vinculado nesta ficha (salve a ficha antes se tiver alterações pendentes).',
+                                                                         (r) => { const pub = r.publicados[0]; if (pub) $('#p-tiktok').value = pub.tiktok_item_id; return `✔ Publicado no TikTok (${esc(pub?.status || 'em análise')}) · código ${esc(pub?.tiktok_item_id || '')}`; }));
+    $('#sincronizar-tiktok')?.addEventListener('click', (e) => acaoTikTok(e.currentTarget, '/api/admin/tiktok/sincronizar', null,
+                                                                            (r) => `✔ Sincronizado: ${esc((r.sincronizados[0]?.acoes || []).join(', ') || 'sem mudanças')}`));
+    $('#form-produto').onsubmit = async (ev) => {
+      ev.preventDefault();
+      if (!catCampo.valida()) return toast('Categoria nova: clique em “Criar categoria” (ou escolha uma existente).');
+      const corpo = {
+        nome: $('#p-nome').value, preco: $('#p-preco').value, categoria: $('#p-cat').value, prazo_dias: $('#p-prazo').value,
+        descricao: $('#p-desc').value, cores: $('#p-cores').value, estoque: $('#p-estoque').value,
+        peso_g: $('#p-peso').value, largura_cm: $('#p-larg').value, altura_cm: $('#p-alt').value, comprimento_cm: $('#p-comp').value,
+        ativo: $('#p-ativo').checked, destaque: $('#p-dest').checked,
+        promo_pct: $('#p-promo').value, promo_ate: $('#p-promo-ate').value, preco_revenda: $('#p-revenda').value,
+        variacao_rotulo: $('#p-var-rot').value,
+        personalizacao_campos: [...document.querySelectorAll('#pers-campos .pers')].map((l) => ({ rotulo: l.querySelector('[name=pr]').value, max: l.querySelector('[name=pm]').value, obrigatorio: l.querySelector('[name=po]').checked })).filter((c) => c.rotulo.trim()), ml_item_id: $('#p-ml').value, tiktok_item_id: $('#p-tiktok').value,
+        variacoes: [...document.querySelectorAll('#variacoes .var')].map((l) => ({ nome: l.querySelector('[name=vn]').value, preco: l.querySelector('[name=vp]').value })).filter((v) => v.nome.trim()),
+      };
+      try {
+        const salvo = await api(novo ? '/api/admin/produtos' : '/api/admin/produtos/' + p.id, { method: novo ? 'POST' : 'PUT', body: corpo });
+        let final = salvo;
+        for (const arquivo of pendentes) {
+          try { final = await api(`/api/admin/produtos/${salvo.id}/imagens`, { method: 'POST', body: { dados: await reduzirFoto(arquivo) } }); }
+          catch (err) { toast(err.message); }
+        }
+        toast(novo ? 'Produto criado!' : 'Produto salvo.');
+        produtos();
+        if (novo && !pendentes.length) editarProduto(final);
+        else if (salvo.preco_canais?.length) {
+          // Preço mudou: mostra o resultado por canal na ficha (não fecha a
+          // gaveta, para dar tempo de ler o que foi atualizado/pulado/falho)
+          const icone = { atualizado: '✔', parcial: '⚠', pulado: '⏭', erro: '✖' };
+          $('#preco-canais-info').innerHTML = '<strong>Preço nos canais:</strong><br>' + salvo.preco_canais
+            .map((c) => `${icone[c.status] || '•'} ${esc(c.rotulo)}${c.preco_cents ? ` ${brl(c.preco_cents)}` : ''} — ${esc(c.mensagem || c.status)}`).join('<br>');
+        } else fecharGaveta();
+      } catch (err) { toast(err.message); }
+    };
+    $('#excluir')?.addEventListener('click', async () => {
+      if (!confirm(`Excluir "${p.nome}"? Isso não pode ser desfeito. (Para só esconder, desmarque "À venda".)`)) return;
+      await api('/api/admin/produtos/' + p.id, { method: 'DELETE' }); toast('Produto excluído.'); fecharGaveta(); produtos();
+    });
+    const pendentes = []; // produto novo: as fotos sobem depois que ele é criado
+    $('#nova-foto')?.addEventListener('change', async (ev) => {
+      if (novo) {
+        for (const arquivo of ev.target.files) {
+          pendentes.push(arquivo);
+          $('#fotos-novas').insertAdjacentHTML('beforeend', `<div class="f"><img src="${URL.createObjectURL(arquivo)}" alt="">${pendentes.length === 1 ? '<span class="capa">CAPA</span>' : ''}</div>`);
+        }
+        ev.target.value = '';
+        return;
+      }
+      let atual = p;
+      for (const arquivo of ev.target.files) {
+        try { atual = await api(`/api/admin/produtos/${p.id}/imagens`, { method: 'POST', body: { dados: await reduzirFoto(arquivo) } }); }
+        catch (err) { toast(err.message); }
+      }
+      editarProduto(atual); produtos();
+    });
+    $('#fotos')?.addEventListener('click', async (ev) => {
+      const rem = ev.target.closest('[data-remover]'), capa = ev.target.closest('[data-capa]');
+      if (!rem && !capa) return;
+      let lista = [...p.arquivos_imagens];
+      if (rem) lista = lista.filter((f) => f !== rem.dataset.remover);
+      if (capa) lista = [capa.dataset.capa, ...lista.filter((f) => f !== capa.dataset.capa)];
+      const atual = await api(`/api/admin/produtos/${p.id}/imagens`, { method: 'PUT', body: { imagens: lista } });
+      editarProduto(atual); produtos();
+    });
+  }
+
+  function linhaPers(c) {
+    return `<div class="pers linha-campos" style="--cols:4;align-items:end;margin-top:.5rem"><div class="campo" style="margin:0"><input name="pr" value="${esc(c.rotulo)}" placeholder="Ex.: Nome do pet"></div>
+      <div class="campo" style="margin:0"><input name="pm" type="number" min="1" max="200" value="${c.max || 20}" title="Máx. de caracteres"></div>
+      <label class="toggle" style="margin:0"><input type="checkbox" name="po" ${c.obrigatorio === false ? '' : 'checked'}> obrigatório</label>
+      <div><button type="button" class="link-btn" data-rm-pers>remover</button></div></div>`;
+  }
+
+  function linhaVariacao(nome, preco) {
+    return `<div class="var linha-campos" style="--cols:3;align-items:end;margin-top:.5rem"><div class="campo" style="margin:0"><input name="vn" value="${esc(nome)}" placeholder="Ex.: Médio (15 cm)"></div>
+      <div class="campo" style="margin:0"><input name="vp" value="${esc(preco)}" inputmode="decimal" placeholder="Preço R$"></div><div><button type="button" class="link-btn" data-rm>remover</button></div></div>`;
+  }
+
+
+  return { abrir };
+})();
