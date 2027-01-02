@@ -3,7 +3,7 @@
 // - Venda no ML    → baixa o estoque no site (via notificação "orders_v2")
 // Só vale para produtos com estoque controlado (não "sob demanda") e vinculados a um anúncio (MLB...).
 import { config } from './config.js';
-import { db, lerAjuste, salvarAjuste } from './db.js';
+import { db, lerAjuste, salvarAjuste, ajustarGradeAoTotal } from './db.js';
 import { eventos, emitir } from './eventos.js';
 import { HttpError } from './http.js';
 import { normalizar } from './catalogo.js';
@@ -368,6 +368,7 @@ export async function processarNotificacao(corpo) {
     if (falta) faltam.push({ nome: p.nome, quantidade: falta, cor });
     if (p.estoque === null) continue;
     db.prepare('UPDATE produtos SET estoque = MAX(estoque - ?, 0) WHERE id = ?').run(item.quantity, p.id);
+    ajustarGradeAoTotal(p.id); // produto com estoque por tamanho/cor: tira do que tem mais
     alterados.push(p.id);
     vendidos.push({ nome: p.nome, quantidade: item.quantity, restante: Math.max(p.estoque - item.quantity, 0) });
   }

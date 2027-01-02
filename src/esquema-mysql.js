@@ -28,6 +28,7 @@ export const TABELAS_MYSQL = [
     personalizacao ${V(100)},
     personalizacao_max INT DEFAULT 20,
     personalizacao_campos TEXT, -- JSON [{rotulo, max, obrigatorio}]
+    estoque_grade TEXT, -- estoque por combinação {"Tamanho|Cor": qtd}; vazio = um estoque só
     ml_item_id TEXT, -- 1 ou mais códigos MLB separados por vírgula (cores e tamanhos do mesmo produto importados juntos; até 30 códigos)
     tiktok_item_id TEXT, -- código do produto no TikTok Shop
     promo_pct INT DEFAULT 0,
@@ -87,6 +88,7 @@ export const TABELAS_MYSQL = [
     custo_insumos_cents INT DEFAULT 0,
     pago_cents INT NULL, -- PDV: quanto já foi pago (sinal); NULL = tudo
     pagamentos TEXT, -- PDV: [{valor_cents, forma, em, por, tipo}]
+    repasse_cents INT NULL, -- venda da vendedora: o que fica para a loja
     INDEX idx_pedidos_status (status),
     INDEX idx_pedidos_email (cliente_email),
     INDEX idx_pedidos_cliente (cliente_id)
@@ -252,6 +254,10 @@ export const TABELAS_MYSQL = [
     revenda_cents INT NULL,
     pedido_codigo ${V(40)},
     pedido_item INT NULL,
+    destino VARCHAR(20) NOT NULL DEFAULT '', -- ao concluir: estoque | novo | pedido | nenhum
+    destino_produto_id INT NULL,
+    destino_chave VARCHAR(200) NOT NULL DEFAULT '',
+    estoque_somado INT DEFAULT 0,
     insumos TEXT,
     insumos_baixados TINYINT DEFAULT 0,
     filamentos TEXT,

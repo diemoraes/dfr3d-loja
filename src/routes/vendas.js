@@ -9,7 +9,8 @@ import { enviarParaProducao } from './producao.js';
 /** Desconto máximo numa venda do PDV (cupom + desconto manual somados), em % do valor dos produtos. */
 export const DESCONTO_MAX_PDV_PCT = 20;
 
-export const FORMAS_PDV = { dinheiro: 'Dinheiro', pix: 'Pix', credito: 'Cartão de crédito', debito: 'Cartão de débito' };
+// Formas do balcão: registram como o dinheiro entrou na hora (nosso Pix e a nossa maquininha), sem nenhuma cobrança online
+export const FORMAS_PDV = { dinheiro: 'Dinheiro', pix: 'Pix (nossa chave)', credito: 'Crédito (maquininha)', debito: 'Débito (maquininha)' };
 
 const revendaComItens = (r) => ({ ...r, itens: lerJson(r.itens), status_nome: STATUS_REVENDA[r.status] || r.status });
 
@@ -453,7 +454,7 @@ export function rotasVendas(r) {
       const quantidade = Math.floor(Number(i.quantidade));
       exigir(quantidade >= 1 && quantidade <= 500, `Quantidade inválida para ${p.nome}.`);
       const cores = p.cores ? p.cores.split(',').map((c) => c.trim()).filter(Boolean) : [];
-      const cor = limpar(i.cor, 40);
+      const cor = cores.length === 1 ? cores[0] : limpar(i.cor, 40);
       if (cores.length) exigir(cores.includes(cor), `Escolha a cor de ${p.nome}.`);
       const variacoes = lerJson(p.variacoes);
       const v = variacoes.find((x) => x.nome === limpar(i.variacao, 60));

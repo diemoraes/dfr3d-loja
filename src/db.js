@@ -373,6 +373,8 @@ adicionarColuna('pedidos', 'pago_cents', 'INTEGER');                    // PDV: 
 adicionarColuna('pedidos', 'pagamentos', "TEXT DEFAULT '[]'");          // PDV: [{valor_cents, forma, em, por, tipo}] (sinal e saldo)           // qual item do pedido este cartão produz (entrega por item)             // 0 não aparece · 1 escolher na venda · 2 vai em toda venda
 // Coluna "Ideias" foi unida a "A imprimir" (agora "Ideias a imprimir")
 db.exec("UPDATE producao_cartoes SET coluna = 'fila' WHERE coluna = 'ideias'");
+adicionarColuna('produtos', 'estoque_grade', "TEXT DEFAULT '{}'");           // estoque por combinação {"Tamanho|Cor": qtd}; vazio = um estoque só (produtos.estoque é sempre o total)
+adicionarColuna('producao_cartoes', 'destino_chave', "TEXT DEFAULT ''");       // combinação "Tamanho|Cor" que recebeu a peça
 adicionarColuna('producao_cartoes', 'destino', "TEXT DEFAULT ''");          // ao concluir: estoque | novo (pré-cadastro) | pedido | nenhum
 adicionarColuna('producao_cartoes', 'destino_produto_id', 'INTEGER');          // produto que recebeu a peça (estoque ou pré-cadastro)
 adicionarColuna('producao_cartoes', 'estoque_somado', 'INTEGER DEFAULT 0');    // quantas peças entraram no estoque (voltam se o cartão sair de Pronto)
@@ -428,6 +430,12 @@ if (ehMysql) {
   adicionarColunaMysql('pedidos', 'pago_cents', 'INT NULL');
   adicionarColunaMysql('pedidos', 'pagamentos', 'TEXT');
   adicionarColunaMysql('pedidos', 'custo_insumos_cents', 'INT DEFAULT 0');
+  adicionarColunaMysql('produtos', 'estoque_grade', 'TEXT');
+  adicionarColunaMysql('producao_cartoes', 'destino_chave', "VARCHAR(200) NOT NULL DEFAULT ''");
+  adicionarColunaMysql('pedidos', 'repasse_cents', 'INT NULL');                         // venda da vendedora: repasse à loja
+  adicionarColunaMysql('producao_cartoes', 'destino', "VARCHAR(20) NOT NULL DEFAULT ''"); // Concluir: estoque | novo | pedido | nenhum
+  adicionarColunaMysql('producao_cartoes', 'destino_produto_id', 'INT NULL');
+  adicionarColunaMysql('producao_cartoes', 'estoque_somado', 'INT DEFAULT 0');
   const emailCliente = db.prepare("SELECT IS_NULLABLE n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'clientes' AND COLUMN_NAME = 'email'").get();
   if (emailCliente?.n === 'NO') db.exec('ALTER TABLE clientes MODIFY email VARCHAR(190) NULL');
 }
@@ -604,6 +612,7 @@ export function produtoPublico(p, vendidos = null) {
     sob_demanda: p.estoque === null,
     disponivel: p.ativo === 1 && (p.estoque === null || p.estoque > 0),
     estoque: p.estoque,
+    estoque_grade: gradeDoProduto(p), // por "Tamanho|Cor"; vazio = um estoque só
     prazo_dias: p.prazo_dias,
     cores: p.cores ? p.cores.split(',').map((c) => c.trim()).filter(Boolean) : [],
     imagens: lerJson(p.imagens).map((f) => `/uploads/${f}`),
@@ -634,11 +643,49 @@ if (!lerAjuste('migracao_na_venda')) {
 }
 
 // ---------- Estoque ----------
+// produtos.estoque é sempre o TOTAL (null = sob demanda). Produto com tamanhos/cores pode ter também a grade
+// (estoque_grade) com a quantidade de cada combinação "Tamanho|Cor"; com grade, o total é a soma dela.
+export const chaveGrade = (variacao, cor) => `${variacao || ''}|${cor || ''}`;
+export function gradeDoProduto(p) {
+  const g = lerJson(p?.estoque_grade, {});
+  return g && typeof g === 'object' && !Array.isArray(g) ? g : {};
+}
+export const usaGrade = (p) => Object.keys(gradeDoProduto(p)).length > 0;
+/** Grava a grade e o total (soma). */
+export function gravarGrade(id, grade) {
+  const total = Object.values(grade).reduce((s, n) => s + (Number(n) || 0), 0);
+  db.prepare('UPDATE produtos SET estoque_grade = ?, estoque = ? WHERE id = ?').run(JSON.stringify(grade), total, id);
+  return total;
+}
+/** O total caiu por fora (venda no Mercado Livre): tira o excesso das combinações com mais estoque. */
+export function ajustarGradeAoTotal(id) {
+  const p = db.prepare('SELECT id, estoque, estoque_grade FROM produtos WHERE id = ?').get(id);
+  if (!p || p.estoque === null || !usaGrade(p)) return;
+  const g = gradeDoProduto(p);
+  let sobra = Object.values(g).reduce((s, n) => s + (Number(n) || 0), 0) - p.estoque;
+  while (sobra > 0) {
+    const [k] = Object.entries(g).sort((x, y) => y[1] - x[1])[0];
+    if (!(g[k] > 0)) break;
+    g[k]--; sobra--;
+  }
+  gravarGrade(p.id, g);
+}
+const detalheItem = (item) => [item.variacao, item.cor].filter(Boolean).join(' / ');
+
 /** Reserva o estoque assim que o pedido é criado. Seguro contra duas compras ao mesmo tempo. */
 export function reservarEstoque(itens) {
   const alterados = [];
   for (const item of itens) {
     if (!item.produto_id || item.encomenda) continue; // encomenda: feito para o cliente, não sai do estoque
+    const prod = db.prepare('SELECT id, nome, estoque, estoque_grade FROM produtos WHERE id = ?').get(item.produto_id);
+    if (prod && usaGrade(prod)) {
+      const g = gradeDoProduto(prod), k = chaveGrade(item.variacao, item.cor), tem = Number(g[k]) || 0;
+      if (tem < item.quantidade) throw new HttpError(409, `Acabou de esgotar: ${prod.nome}${detalheItem(item) ? ` (${detalheItem(item)})` : ''} (restam ${tem}).`);
+      g[k] = tem - item.quantidade;
+      gravarGrade(prod.id, g);
+      alterados.push(prod.id);
+      continue;
+    }
     const r = db.prepare('UPDATE produtos SET estoque = estoque - ? WHERE id = ? AND estoque IS NOT NULL AND estoque >= ?')
       .run(item.quantidade, item.produto_id, item.quantidade);
     if (r.changes === 0) {
@@ -653,6 +700,14 @@ function devolverEstoque(itens) {
   const alterados = [];
   for (const item of itens) {
     if (!item.produto_id || item.encomenda) continue; // encomenda: feito para o cliente, não sai do estoque
+    const prod = db.prepare('SELECT id, estoque, estoque_grade FROM produtos WHERE id = ?').get(item.produto_id);
+    if (prod && usaGrade(prod)) {
+      const g = gradeDoProduto(prod), k = chaveGrade(item.variacao, item.cor);
+      g[k] = (Number(g[k]) || 0) + item.quantidade;
+      gravarGrade(prod.id, g);
+      alterados.push(prod.id);
+      continue;
+    }
     const r = db.prepare('UPDATE produtos SET estoque = estoque + ? WHERE id = ? AND estoque IS NOT NULL').run(item.quantidade, item.produto_id);
     if (r.changes) alterados.push(item.produto_id);
   }
@@ -663,6 +718,14 @@ function baixarEstoqueForcado(itens) {
   const alterados = [];
   for (const item of itens) {
     if (!item.produto_id || item.encomenda) continue; // encomenda: feito para o cliente, não sai do estoque
+    const prod = db.prepare('SELECT id, estoque, estoque_grade FROM produtos WHERE id = ?').get(item.produto_id);
+    if (prod && usaGrade(prod)) {
+      const g = gradeDoProduto(prod), k = chaveGrade(item.variacao, item.cor);
+      g[k] = Math.max((Number(g[k]) || 0) - item.quantidade, 0);
+      gravarGrade(prod.id, g);
+      alterados.push(prod.id);
+      continue;
+    }
     const r = db.prepare('UPDATE produtos SET estoque = MAX(estoque - ?, 0) WHERE id = ? AND estoque IS NOT NULL').run(item.quantidade, item.produto_id);
     if (r.changes) alterados.push(item.produto_id);
   }

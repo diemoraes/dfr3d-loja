@@ -62,9 +62,15 @@ window.ProdutoForm = (() => {
             <button type="button" class="link-btn" id="add-pers">+ adicionar campo de personalização</button>
           </div>
         </details>
-        <div class="linha-campos">
+        <div class="linha-campos" id="estoque-simples">
           <div class="campo"><label for="p-estoque">Estoque</label><input id="p-estoque" type="number" min="0" value="${p.estoque ?? ''}" placeholder="0" ${novo ? 'required' : ''}>
-            ${!novo && p.estoque === null ? '<div class="ajuda">Sem controle de estoque (feito sob demanda). Digite uma quantidade para controlar.</div>' : ''}</div>
+            ${!novo && p.estoque === null ? '<div class="ajuda">Sem controle de estoque (feito sob demanda). Digite uma quantidade para controlar.</div>' : ''}
+            <button type="button" class="link-btn" id="dividir-estoque" hidden>📊 Dividir o estoque por tamanho e cor</button></div>
+        </div>
+        <div class="campo" id="estoque-grade" hidden>
+          <label>Estoque por tamanho e cor <span class="suave">(total: <b id="grade-total">0</b>)</span></label>
+          <div class="tabela-wrap"><table id="grade-tabela"></table></div>
+          <button type="button" class="link-btn" id="unir-estoque">voltar a um estoque só</button>
         </div>
         <label>Embalagem para o frete</label>
         <div class="linha-campos" style="--cols:4">
@@ -95,12 +101,14 @@ window.ProdutoForm = (() => {
 
     if (!canais) ['#ver-ml', '#ver-tiktok', '#publicar-tiktok', '#sincronizar-tiktok'].forEach((sel) => { const b = $(sel); if (b) b.style.display = 'none'; });
     if (!podeExcluir) $('#excluir')?.remove();
+    let aoMudarCombos = () => {}; // redesenha a grade de estoque quando tamanhos/cores mudam
     // Cores em caixinhas: as comuns sempre aparecem; as cores do produto e as digitadas entram na lista. Vai para o servidor separado por vírgula.
     const COMUNS = ['Preto', 'Branco', 'Cinza', 'Vermelho', 'Azul', 'Verde', 'Amarelo', 'Laranja', 'Rosa', 'Roxo', 'Marrom', 'Dourado', 'Prata'];
     const marcadas = new Set($('#p-cores').value.split(',').map((c) => c.trim()).filter(Boolean));
     const todas = [...new Set([...COMUNS, ...marcadas])];
     const desenharCores = () => {
       $('#p-cores').value = [...marcadas].join(', ');
+      aoMudarCombos();
       $('#cores-caixas').innerHTML = todas.map((c) => `<button type="button" class="caixa-cor ${marcadas.has(c) ? 'ativa' : ''}" data-cor="${esc(c)}" aria-pressed="${marcadas.has(c)}">${marcadas.has(c) ? '✓ ' : ''}${esc(c)}</button>`).join('');
     };
     $('#cores-caixas').onclick = (e) => { const b = e.target.closest('[data-cor]'); if (!b) return; marcadas.has(b.dataset.cor) ? marcadas.delete(b.dataset.cor) : marcadas.add(b.dataset.cor); desenharCores(); };
@@ -122,6 +130,36 @@ window.ProdutoForm = (() => {
         ? `Vende por <b>${brl(venda)}</b> · loja recebe <b>${brl(rev)}</b> · <b class="${venda - rev < 0 ? 'vermelho' : ''}">fica com você ${brl(venda - rev)}</b>` : '';
     };
     $('#p-preco').addEventListener('input', infoRev); $('#p-revenda').addEventListener('input', infoRev); infoRev();
+    // Estoque por tamanho + cor: uma quantidade para cada combinação (o total é a soma)
+    let gradeValores = { ...(p.estoque_grade || {}) };
+    let gradeAtiva = novo || Object.keys(gradeValores).length > 0;
+    const tamanhosAtuais = () => [...document.querySelectorAll('#variacoes .var [name=vn]')].map((i) => i.value.trim()).filter(Boolean);
+    const comboAtual = () => ({ t: tamanhosAtuais(), c: [...marcadas] });
+    const totalGrade = () => { const { t, c } = comboAtual(); return (t.length ? t : ['']).reduce((s, tt) => s + (c.length ? c : ['']).reduce((s2, cc) => s2 + (Number(gradeValores[`${tt}|${cc}`]) || 0), 0), 0); };
+    const desenharGrade = () => {
+      const { t, c } = comboAtual(), tem = t.length > 0 || c.length > 0;
+      const mostra = tem && gradeAtiva;
+      $('#estoque-grade').hidden = !mostra;
+      $('#p-estoque').closest('.campo').hidden = mostra;
+      $('#p-estoque').required = novo && !mostra;
+      $('#dividir-estoque').hidden = !(tem && !gradeAtiva);
+      if (!mostra) return;
+      const linhas = t.length ? t : [''], colunas = c.length ? c : [''];
+      $('#grade-tabela').innerHTML = `<thead><tr><th></th>${colunas.map((cc) => `<th>${esc(cc || '—')}</th>`).join('')}</tr></thead><tbody>
+        ${linhas.map((tt) => `<tr><th>${esc(tt || '—')}</th>${colunas.map((cc) => `<td><input type="number" min="0" data-k="${esc(`${tt}|${cc}`)}" value="${gradeValores[`${tt}|${cc}`] ?? 0}" style="width:4.5rem"></td>`).join('')}</tr>`).join('')}</tbody>`;
+      $('#grade-total').textContent = totalGrade();
+    };
+    aoMudarCombos = desenharGrade;
+    $('#grade-tabela').addEventListener('input', (e) => { const i = e.target.closest('[data-k]'); if (!i) return; gradeValores[i.dataset.k] = Math.max(0, Math.floor(Number(i.value) || 0)); $('#grade-total').textContent = totalGrade(); });
+    $('#dividir-estoque').onclick = () => { // o estoque que já existe entra na primeira combinação (nada se perde)
+      const { t, c } = comboAtual();
+      gradeValores = { [`${(t[0] || '')}|${(c[0] || '')}`]: Number($('#p-estoque').value) || 0 };
+      gradeAtiva = true; desenharGrade();
+    };
+    $('#unir-estoque').onclick = () => { $('#p-estoque').value = totalGrade(); gradeAtiva = false; desenharGrade(); };
+    $('#variacoes').addEventListener('input', () => desenharGrade());
+    new MutationObserver(() => desenharGrade()).observe($('#variacoes'), { childList: true });
+    desenharGrade();
     const catCampo = CategoriaCampo.montar($('#p-cat'), categorias());
     $('#add-var').onclick = () => { $('#variacoes').insertAdjacentHTML('beforeend', linhaVariacao('', '')); $('#variacoes .var:last-child input').focus(); };
     $('#add-pers').onclick = () => { $('#pers-campos').insertAdjacentHTML('beforeend', linhaPers({ rotulo: '', max: 20, obrigatorio: true })); $('#pers-campos .pers:last-child input').focus(); };
@@ -165,7 +203,7 @@ window.ProdutoForm = (() => {
       if (!catCampo.valida()) return toast('Categoria nova: clique em “Criar categoria” (ou escolha uma existente).');
       const corpo = {
         nome: $('#p-nome').value, preco: $('#p-preco').value, categoria: $('#p-cat').value, prazo_dias: $('#p-prazo').value,
-        descricao: $('#p-desc').value, cores: $('#p-cores').value, estoque: $('#p-estoque').value,
+        descricao: $('#p-desc').value, cores: $('#p-cores').value, estoque: $('#p-estoque').value, estoque_grade: !$('#estoque-grade').hidden ? gradeValores : undefined,
         peso_g: $('#p-peso').value, largura_cm: $('#p-larg').value, altura_cm: $('#p-alt').value, comprimento_cm: $('#p-comp').value,
         ativo: $('#p-ativo').checked, destaque: $('#p-dest').checked,
         promo_pct: $('#p-promo').value, promo_ate: $('#p-promo-ate').value, preco_revenda: $('#p-revenda').value,

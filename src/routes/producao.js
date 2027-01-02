@@ -1,5 +1,5 @@
 // Produção: quadro estilo Trello (um cartão por peça), insumos e impressoras — painel → Produção
-import { db, lerJson, dataHoraLocal, hojeSP, atualizarStatusPedido, STATUS_REVENDA } from '../db.js';
+import { db, lerJson, dataHoraLocal, hojeSP, atualizarStatusPedido, STATUS_REVENDA, gradeDoProduto, usaGrade, gravarGrade, chaveGrade } from '../db.js';
 import { sendJson, readJson, HttpError, limpar, exigir, reais, slugify } from '../http.js';
 import { exigirAdmin, exigirUsuario } from '../auth.js';
 import { eventos, emitir } from '../eventos.js';
@@ -65,9 +65,13 @@ function acertarCartao(antigo, novo) {
   if (antigo?.insumos_baixados) movimentarInsumos(consumo(antigo), +1);
   // Saiu de Pronto (ou o cartão foi apagado): as peças que tinham entrado no estoque saem de novo
   if (antigo?.estoque_somado > 0 && (!novo || novo.coluna !== 'pronto')) {
-    const prod = db.prepare('SELECT id, estoque FROM produtos WHERE id = ?').get(antigo.destino_produto_id);
-    if (prod && prod.estoque !== null) db.prepare('UPDATE produtos SET estoque = ? WHERE id = ?').run(Math.max(prod.estoque - antigo.estoque_somado, 0), prod.id);
-    if (novo) db.prepare("UPDATE producao_cartoes SET estoque_somado = 0, destino = '', destino_produto_id = NULL WHERE id = ?").run(novo.id);
+    const prod = db.prepare('SELECT id, estoque, estoque_grade FROM produtos WHERE id = ?').get(antigo.destino_produto_id);
+    if (prod && usaGrade(prod) && antigo.destino_chave) {
+      const g = gradeDoProduto(prod);
+      g[antigo.destino_chave] = Math.max((Number(g[antigo.destino_chave]) || 0) - antigo.estoque_somado, 0);
+      gravarGrade(prod.id, g);
+    } else if (prod && prod.estoque !== null) db.prepare('UPDATE produtos SET estoque = ? WHERE id = ?').run(Math.max(prod.estoque - antigo.estoque_somado, 0), prod.id);
+    if (novo) db.prepare("UPDATE producao_cartoes SET estoque_somado = 0, destino = '', destino_produto_id = NULL, destino_chave = '' WHERE id = ?").run(novo.id);
   }
   if (!novo) return;
   if (novo.coluna !== 'imprimindo') db.prepare('UPDATE producao_cartoes SET imprimindo_desde = NULL WHERE id = ?').run(novo.id);
@@ -442,11 +446,22 @@ export function rotasProducao(r) {
       produto = buscar('produtos', b.produto_id, 'Produto');
       exigir(produto.estoque !== null, `"${produto.nome}" é feito sob demanda (sem controle de estoque). Escolha outro produto ou "Só concluir".`);
     }
+    // Produto com estoque por tamanho/cor: precisa dizer em qual combinação a peça entra
+    let chave = '';
+    if (destino === 'estoque' && usaGrade(produto)) {
+      const tam = limpar(b.variacao, 60), cor = limpar(b.cor, 40);
+      chave = chaveGrade(tam, cor);
+      exigir(chave in gradeDoProduto(produto), `Escolha o tamanho e a cor de "${produto.nome}" que receberam a peça.`);
+    }
     let preCadastro = null;
     transacao(() => {
       if (atual.coluna !== 'pronto') db.prepare('UPDATE producao_cartoes SET coluna = ?, posicao = ? WHERE id = ?').run('pronto', proximaPosicao('pronto'), atual.id);
       if (destino === 'estoque') {
-        db.prepare('UPDATE produtos SET estoque = estoque + ? WHERE id = ?').run(atual.quantidade, produto.id);
+        if (chave) {
+          const g = gradeDoProduto(db.prepare('SELECT estoque_grade FROM produtos WHERE id = ?').get(produto.id));
+          g[chave] = (Number(g[chave]) || 0) + atual.quantidade;
+          gravarGrade(produto.id, g);
+        } else db.prepare('UPDATE produtos SET estoque = estoque + ? WHERE id = ?').run(atual.quantidade, produto.id);
       } else if (destino === 'novo') {
         const nome = limpar(b.nome, 120) || atual.titulo;
         let slug = slugify(nome), n = 2;
@@ -456,8 +471,8 @@ export function rotasProducao(r) {
         preCadastro = Number(info.lastInsertRowid);
       }
       const somou = destino === 'estoque' || destino === 'novo';
-      db.prepare('UPDATE producao_cartoes SET destino = ?, destino_produto_id = ?, estoque_somado = ? WHERE id = ?')
-        .run(destino, produto?.id ?? preCadastro, somou ? atual.quantidade : 0, atual.id);
+      db.prepare('UPDATE producao_cartoes SET destino = ?, destino_produto_id = ?, estoque_somado = ?, destino_chave = ? WHERE id = ?')
+        .run(destino, produto?.id ?? preCadastro, somou ? atual.quantidade : 0, chave, atual.id);
       if (atual.coluna !== 'pronto') acertarCartao(atual, buscar('producao_cartoes', atual.id, 'Cartão'));
     });
     if (produto?.ml_item_id) emitir('estoque:sincronizar', [produto.id]);

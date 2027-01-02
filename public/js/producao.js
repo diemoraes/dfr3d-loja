@@ -135,11 +135,26 @@ window.Producao = (() => {
       <div class="campo"><label class="toggle"><input type="radio" name="destino" value="estoque" ${sugerido || produtos.length ? 'checked' : 'disabled'}> Somar no estoque de um produto cadastrado</label>
         <input id="conc-busca" type="search" placeholder="Buscar produto" value="${esc(sugerido?.nome || '')}" style="margin:.4rem 0">
         <select id="conc-produto" size="5" style="width:100%">${produtos.map((p) => `<option value="${p.id}" ${p.id === sugerido?.id ? 'selected' : ''}>${esc(p.nome)} (estoque ${p.estoque})</option>`).join('')}</select>
-        ${produtos.length ? '' : '<div class="ajuda">Nenhum produto com estoque controlado. Use o pré-cadastro.</div>'}</div>
+        ${produtos.length ? '' : '<div class="ajuda">Nenhum produto com estoque controlado. Use o pré-cadastro.</div>'}
+        <div id="conc-combo-box" hidden style="margin-top:.5rem"><label for="conc-combo">Em qual tamanho e cor entra?</label><select id="conc-combo"></select></div></div>
       <div class="campo"><label class="toggle"><input type="radio" name="destino" value="novo" ${produtos.length ? '' : 'checked'}> Produto novo: criar um pré-cadastro (fica inativo, ajuste depois em Produtos)</label>
         <input id="conc-nome" value="${esc(c.titulo)}" maxlength="120" aria-label="Nome do pré-cadastro"></div>
       <div class="campo"><label class="toggle"><input type="radio" name="destino" value="nenhum"> Só concluir (sem mexer no estoque)</label></div>
       <div class="acoes-gaveta"><button class="btn" id="conc-ok"><span>✔ Concluir</span></button></div>`);
+    // Produto com estoque por tamanho/cor: escolhe a combinação que recebe a peça (sugere a cor e o tamanho do cartão)
+    const tamDoCartao = (c.titulo.match(/\(([^)]*)\)\s*$/) || [])[1] || '';
+    const mostrarCombos = () => {
+      const p = produtos.find((x) => x.id === Number(document.querySelector('#conc-produto').value));
+      const chaves = Object.keys(p?.estoque_grade || {});
+      const caixa = document.querySelector('#conc-combo-box');
+      caixa.hidden = !chaves.length;
+      if (!chaves.length) return;
+      const ideal = chaves.find((k) => semAcento(k.split('|')[1]) === semAcento(c.cor) && semAcento(k.split('|')[0]) === semAcento(tamDoCartao))
+        || chaves.find((k) => semAcento(k.split('|')[1]) === semAcento(c.cor) && c.cor) || chaves[0];
+      document.querySelector('#conc-combo').innerHTML = chaves.map((k) => { const [t, cor] = k.split('|'); return `<option value="${esc(k)}" ${k === ideal ? 'selected' : ''}>${esc([t, cor].filter(Boolean).join(' · ') || 'Único')} (estoque ${p.estoque_grade[k]})</option>`; }).join('');
+    };
+    document.querySelector('#conc-produto').addEventListener('change', mostrarCombos);
+    mostrarCombos();
     const filtrarLista = () => {
       const t = semAcento(document.querySelector('#conc-busca').value);
       document.querySelectorAll('#conc-produto option').forEach((o) => { o.hidden = Boolean(t) && !semAcento(o.textContent).includes(t); });
@@ -151,7 +166,8 @@ window.Producao = (() => {
       const destino = document.querySelector('[name=destino]:checked')?.value;
       if (!destino) return ctx.toast('Escolha o destino.');
       if (destino === 'estoque' && !document.querySelector('#conc-produto').value) return ctx.toast('Escolha o produto.');
-      enviar({ destino, produto_id: Number(document.querySelector('#conc-produto').value) || null, nome: document.querySelector('#conc-nome').value });
+      const combo = !document.querySelector('#conc-combo-box').hidden ? document.querySelector('#conc-combo').value.split('|') : [];
+      enviar({ destino, produto_id: Number(document.querySelector('#conc-produto').value) || null, nome: document.querySelector('#conc-nome').value, variacao: combo[0] || '', cor: combo[1] || '' });
     };
   }
 

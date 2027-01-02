@@ -48,6 +48,15 @@ function dadosProduto(b) {
   exigir(new Set(persCampos.map((c) => c.rotulo)).size === persCampos.length, 'Há campos de personalização com o mesmo rótulo.');
   const revenda = b.preco_revenda === undefined || b.preco_revenda === null || String(b.preco_revenda).trim() === '' ? null : reais(b.preco_revenda);
   exigir(revenda === null || (Number.isFinite(revenda) && revenda > 0), 'Preço de revenda inválido.');
+  // Estoque por tamanho e cor: uma quantidade para cada combinação; o total (estoque) é a soma
+  const coresLista = limpar(b.cores, 400).split(',').map((c) => c.trim()).filter(Boolean);
+  let estoque = inteiroOuNulo(b.estoque), grade = {};
+  if ((variacoes.length || coresLista.length) && b.estoque_grade && typeof b.estoque_grade === 'object') {
+    for (const t of variacoes.length ? variacoes.map((v) => v.nome) : ['']) {
+      for (const c of coresLista.length ? coresLista : ['']) grade[`${t}|${c}`] = inteiroOuNulo(b.estoque_grade[`${t}|${c}`]) ?? 0;
+    }
+    estoque = Object.values(grade).reduce((s, n) => s + n, 0);
+  }
   const tiktokId = limpar(b.tiktok_item_id, 30).trim();
   exigir(!tiktokId || /^\d+$/.test(tiktokId), 'Código do produto no TikTok Shop inválido (só números).');
   return {
@@ -55,7 +64,8 @@ function dadosProduto(b) {
     descricao: limpar(b.descricao, 5000),
     categoria: limpar(b.categoria, 60),
     preco_cents: preco,
-    estoque: inteiroOuNulo(b.estoque),
+    estoque,
+    estoque_grade: JSON.stringify(grade),
     prazo_dias: Math.max(0, Math.floor(Number(b.prazo_dias) || 0)),
     cores: limpar(b.cores, 400).split(',').map((c) => c.trim()).filter(Boolean).join(', '),
     peso_g: num(b.peso_g, 200),
@@ -77,7 +87,7 @@ function dadosProduto(b) {
     preco_revenda_cents: revenda,
   };
 }
-const CAMPOS = ['nome', 'descricao', 'categoria', 'preco_cents', 'estoque', 'prazo_dias', 'cores', 'peso_g', 'largura_cm', 'altura_cm', 'comprimento_cm',
+const CAMPOS = ['nome', 'descricao', 'categoria', 'preco_cents', 'estoque', 'estoque_grade', 'prazo_dias', 'cores', 'peso_g', 'largura_cm', 'altura_cm', 'comprimento_cm',
   'ativo', 'destaque', 'variacoes', 'variacao_rotulo', 'personalizacao', 'personalizacao_max', 'personalizacao_campos', 'ml_item_id', 'tiktok_item_id', 'promo_pct', 'promo_ate', 'preco_revenda_cents'];
 
 function slugUnico(base, ignorarId = 0) {

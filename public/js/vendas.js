@@ -132,19 +132,51 @@
     };
   }
 
+  /**
+   * PDV: o que passa do estoque vira encomenda sozinho (o que tem sai na hora; o resto vai para a produção).
+   * Conta o estoque do produto somando todas as linhas dele que não são encomenda.
+   */
+  function dividirPorEstoque() {
+    let avisos = 0;
+    const usado = {};
+    for (const item of [...carrinho.pdv]) {
+      if (item.encomenda) continue;
+      const p = catalogo.find((x) => x.id === item.produto_id);
+      if (!p || p.estoque === null || p.estoque === undefined) continue;
+      const porGrade = Object.keys(p.estoque_grade || {}).length > 0;
+      const chave = porGrade ? `${p.id}|${item.variacao || ''}|${item.cor || ''}` : String(p.id);
+      const livre = Math.max(estoqueDe(p, item.variacao, item.cor) - (usado[chave] || 0), 0);
+      if (item.quantidade <= livre) { usado[chave] = (usado[chave] || 0) + item.quantidade; continue; }
+      const sobra = item.quantidade - livre;
+      usado[chave] = (usado[chave] || 0) + livre;
+      if (livre > 0) item.quantidade = livre; else carrinho.pdv.splice(carrinho.pdv.indexOf(item), 1);
+      adicionar('pdv', { ...item, quantidade: sobra, encomenda: true });
+      avisos += sobra;
+    }
+    if (avisos) toast(`${avisos} peça(s) sem estoque foram para encomenda.`);
+  }
+
   function adicionar(modo, item) {
     const chave = (i) => JSON.stringify([i.produto_id, i.variacao, i.cor, i.personalizacoes, Boolean(i.encomenda)]);
     const igual = carrinho[modo].find((i) => chave(i) === chave(item));
     if (igual) igual.quantidade += item.quantidade; else carrinho[modo].push(item);
   }
 
+  /** Estoque da combinação (tamanho + cor) quando o produto tem estoque por combinação; senão o total. null = sob demanda. */
+  const estoqueDe = (p, variacao, cor) => {
+    const g = p.estoque_grade || {};
+    return Object.keys(g).length ? Number(g[`${variacao || ''}|${cor || ''}`]) || 0 : p.estoque;
+  };
+
   function escolher(p, modo, aoMudar) {
     const campos = modo === 'pdv' ? p.personalizacao_campos : [];
     // Esgotado no PDV: entra como encomenda (o cliente paga agora e a peça vai para a produção)
     const base = { produto_id: p.id, nome: p.nome, imagem: p.imagens[0] || '', variacao: '', cor: '', personalizacoes: [], quantidade: 1,
       prazo_dias: p.prazo_dias || 0, ...(modo === 'pdv' && !p.disponivel ? { encomenda: true } : {}) };
-    if (!p.variacoes.length && !p.cores.length && !campos.length) {
-      adicionar(modo, { ...base, preco_cents: precoDe(p, modo, ''), preco_sugerido_cents: precoDe(p, modo, ''), repasse_cents: repasseDe(p, ''), preco_loja_cents: p.preco_original_cents });
+    // Uma cor só cadastrada: entra sozinha, sem pedir para escolher
+    const corUnica = p.cores.length === 1 ? p.cores[0] : '';
+    if (!p.variacoes.length && p.cores.length <= 1 && !campos.length) {
+      adicionar(modo, { ...base, cor: corUnica, preco_cents: precoDe(p, modo, ''), preco_sugerido_cents: precoDe(p, modo, ''), repasse_cents: repasseDe(p, ''), preco_loja_cents: p.preco_original_cents });
       toast(`+1 ${p.nome}`);
       return aoMudar();
     }
@@ -152,15 +184,27 @@
       <form id="form-opcoes">
         ${p.variacoes.length ? `<div class="campo"><label for="op-var">${esc(p.variacao_rotulo)}</label><select id="op-var" required><option value="">Escolha…</option>
           ${p.variacoes.map((v) => `<option value="${esc(v.nome)}">${esc(v.nome)} — ${brl(usaRevenda(modo) ? v.preco_revenda_cents : v.preco_cents)}</option>`).join('')}</select></div>` : ''}
-        ${p.cores.length ? `<div class="campo"><label for="op-cor">Cor</label><select id="op-cor" required><option value="">Escolha…</option>${p.cores.map((c) => `<option>${esc(c)}</option>`).join('')}</select></div>` : ''}
+        ${p.cores.length > 1 ? `<div class="campo"><label for="op-cor">Cor</label><select id="op-cor" required><option value="">Escolha…</option>${p.cores.map((c) => `<option>${esc(c)}</option>`).join('')}</select></div>` : ''}
         ${campos.map((c, i) => `<div class="campo"><label for="op-pers-${i}">${esc(c.rotulo)}${c.obrigatorio ? '' : ' <span class="suave">(opcional)</span>'}</label><input id="op-pers-${i}" maxlength="${c.max}" ${c.obrigatorio ? 'required' : ''}></div>`).join('')}
+        ${modo === 'pdv' && p.estoque !== null ? '<div class="ajuda" id="op-estoque"></div>' : ''}
         <div class="campo"><label for="op-qtd">Quantidade</label><input id="op-qtd" type="number" min="1" max="${modo === 'revenda' ? 500 : 100}" value="1" required></div>
         <div class="acoes-gaveta"><button class="btn"><span>Adicionar</span></button></div>
       </form>`);
+    // Estoque da combinação escolhida (tamanho + cor)
+    const mostrarEstoque = () => {
+      const el = $('#op-estoque'); if (!el) return;
+      const v = $('#op-var')?.value || '', c = $('#op-cor')?.value || corUnica;
+      if ((p.variacoes.length && !v) || (p.cores.length > 1 && !c)) { el.textContent = ''; return; }
+      const n = estoqueDe(p, v, c);
+      el.className = n > 0 ? 'ajuda' : 'ajuda vermelho';
+      el.textContent = n > 0 ? `${n} em estoque` : 'Sem estoque: vai para encomenda (produção).';
+    };
+    $('#op-var')?.addEventListener('change', mostrarEstoque); $('#op-cor')?.addEventListener('change', mostrarEstoque);
+    mostrarEstoque();
     $('#form-opcoes').onsubmit = (e) => {
       e.preventDefault();
       const variacao = $('#op-var')?.value || '';
-      adicionar(modo, { ...base, variacao, cor: $('#op-cor')?.value || '',
+      adicionar(modo, { ...base, variacao, cor: $('#op-cor')?.value || corUnica,
         personalizacoes: campos.map((c, i) => ({ rotulo: c.rotulo, valor: $('#op-pers-' + i).value.trim() })),
         quantidade: Math.max(1, Math.floor(Number($('#op-qtd').value) || 1)),
         preco_cents: precoDe(p, modo, variacao), preco_sugerido_cents: precoDe(p, modo, variacao), repasse_cents: repasseDe(p, variacao),
@@ -221,7 +265,7 @@
     ...(me.papel === 'socio' && i.preco_cents !== i.preco_sugerido_cents ? { preco_cents: i.preco_cents } : {}) });
 
   // ---------- PDV ----------
-  const FORMAS_PDV = { dinheiro: 'Dinheiro', pix: 'Pix', credito: 'Cartão de crédito', debito: 'Cartão de débito' };
+  const FORMAS_PDV = { dinheiro: 'Dinheiro', pix: 'Pix (nossa chave)', credito: 'Crédito (maquininha)', debito: 'Débito (maquininha)' };
   let formaPdv = '', cupomPdv = '', descontoCupom = 0, clientePdv = null, sinalAtivo = false, ultimoTotal = 0;
   const reaisInput = (c) => (c / 100).toFixed(2).replace('.', ',');
   /** Saldo que fica para a retirada quando é sinal (atualiza com o total da venda). */
@@ -373,6 +417,7 @@
       totais();
     };
     const atualizar = () => {
+      dividirPorEstoque();
       $('#itens-pdv').innerHTML = itensCarrinhoHtml('pdv');
       caixaEncomenda();
       totais();

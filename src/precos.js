@@ -1,6 +1,6 @@
 // Cálculo do carrinho no servidor: itens, variações, cupom, desconto no Pix e frete
 import { config } from './config.js';
-import { db, lerJson, promoAtiva, aplicarPromo, camposPersonalizacao } from './db.js';
+import { db, lerJson, promoAtiva, aplicarPromo, camposPersonalizacao, gradeDoProduto, chaveGrade } from './db.js';
 import { HttpError, exigir, limpar } from './http.js';
 
 /**
@@ -18,7 +18,8 @@ export function carregarItens(itensCliente, { permitirEncomenda = false } = {}) 
     exigir(quantidade >= 1 && quantidade <= 100, `Quantidade inválida para ${produto.nome}.`);
 
     const cores = produto.cores ? produto.cores.split(',').map((c) => c.trim()).filter(Boolean) : [];
-    const cor = limpar(i.cor, 40);
+    // Só uma cor cadastrada: não precisa escolher, vale essa. Com mais de uma, a escolha é obrigatória.
+    const cor = cores.length === 1 ? cores[0] : limpar(i.cor, 40);
     if (cores.length) exigir(cores.includes(cor), `Escolha a cor de ${produto.nome}.`);
 
     const variacoes = lerJson(produto.variacoes);
@@ -47,9 +48,14 @@ export function carregarItens(itensCliente, { permitirEncomenda = false } = {}) 
       : personalizacoes.map((c) => `${c.rotulo}: ${c.valor}`).join(' · ');
 
     const encomenda = permitirEncomenda && i.encomenda === true;
-    if (!encomenda) totaisPorProduto[produto.id] = (totaisPorProduto[produto.id] || 0) + quantidade;
-    if (!encomenda && produto.estoque !== null && produto.estoque < totaisPorProduto[produto.id]) {
-      throw new HttpError(400, produto.estoque > 0 ? `Só temos ${produto.estoque} unidade(s) de ${produto.nome}.` : `${produto.nome} esgotou.`);
+    // Estoque: por combinação (tamanho + cor) quando o produto tem grade; senão, um total só
+    const grade = gradeDoProduto(produto), porGrade = Object.keys(grade).length > 0;
+    const chaveEstoque = porGrade ? `${produto.id}|${chaveGrade(variacao, cor)}` : String(produto.id);
+    const disponivel = porGrade ? Number(grade[chaveGrade(variacao, cor)]) || 0 : produto.estoque;
+    const nomeItem = `${produto.nome}${[variacao, cor].filter(Boolean).length && porGrade ? ` (${[variacao, cor].filter(Boolean).join(' / ')})` : ''}`;
+    if (!encomenda) totaisPorProduto[chaveEstoque] = (totaisPorProduto[chaveEstoque] || 0) + quantidade;
+    if (!encomenda && disponivel !== null && disponivel < totaisPorProduto[chaveEstoque]) {
+      throw new HttpError(400, disponivel > 0 ? `Só temos ${disponivel} unidade(s) de ${nomeItem}.` : `${nomeItem} esgotou.`);
     }
     return { produto, quantidade, cor, variacao, personalizacao, personalizacoes, preco_cents: preco, encomenda };
   });
