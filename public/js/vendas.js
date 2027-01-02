@@ -130,7 +130,7 @@
   /** Tudo sobre o produto (fotos, preços por tamanho, cores, estoque por combinação, prazo…) e o botão de adicionar ao carrinho. */
   function detalhesProduto(p, modo, aoMudar) {
     if (!p) return;
-    const vendedora = me.papel === 'vendedora' && modo === 'pdv';
+    const vendedora = me.papel === 'vendedora' && modo === 'pdv', mostraRepasse = modo === 'pdv';
     const grade = p.estoque_grade || {}, porGrade = Object.keys(grade).length > 0;
     const tamanhos = p.variacoes.length ? p.variacoes.map((v) => v.nome) : [''], cores = p.cores.length ? p.cores : [''];
     const estoqueTam = (t) => (p.estoque === null ? 'sob demanda' : porGrade ? cores.reduce((n, c) => n + (Number(grade[`${t}|${c}`]) || 0), 0) : p.variacoes.length ? '—' : p.estoque);
@@ -141,11 +141,11 @@
       <div class="detalhe-foto">${foto(fotos[0])}</div>
       ${fotos.length > 1 ? `<div class="detalhe-fotos">${fotos.map((f, i) => `<button type="button" data-foto="${esc(f)}" class="${i === 0 ? 'ativa' : ''}" aria-label="Foto ${i + 1}">${foto(f)}</button>`).join('')}</div>` : ''}
       <div class="detalhe-linha"><span class="suave">Preço</span><strong>${p.variacoes.length ? 'a partir de ' : ''}${brl(usaRevenda(modo) ? p.preco_revenda_cents : p.preco_cents)}</strong>${p.promo_pct ? ` <span class="suave">(promoção -${p.promo_pct}%)</span>` : ''}</div>
-      ${vendedora ? `<div class="detalhe-linha"><span class="suave">Valor de revenda (loja recebe)</span><strong>${p.preco_revenda_cents === null ? 'não definido' : brl(p.preco_revenda_cents)}</strong></div>` : ''}
+      ${mostraRepasse ? `<div class="detalhe-linha"><span class="suave">Valor de repasse (fica para a loja)</span><strong>${p.preco_revenda_cents === null ? 'não definido' : brl(p.preco_revenda_cents)}</strong></div>` : ''}
       <div class="detalhe-linha"><span class="suave">Estoque</span><strong>${p.estoque === null ? 'Feito sob demanda' : `${p.estoque} no total`}</strong></div>
       ${p.prazo_dias ? `<div class="detalhe-linha"><span class="suave">Prazo de produção</span><strong>${p.prazo_dias} dia(s)</strong></div>` : ''}
-      ${p.variacoes.length ? `<h3>${esc(p.variacao_rotulo)}</h3><div class="tabela-wrap"><table><thead><tr><th>${esc(p.variacao_rotulo)}</th><th>Preço</th>${vendedora ? '<th>Revenda</th><th>Fica com você</th>' : ''}<th>Estoque</th></tr></thead><tbody>
-        ${p.variacoes.map((v) => `<tr><td>${esc(v.nome)}</td><td>${brl(usaRevenda(modo) ? repasse(v) : precoLoja(v))}</td>${vendedora ? `<td>${repasse(v) === null ? '—' : brl(repasse(v))}</td><td>${repasse(v) === null ? '—' : brl(precoLoja(v) - repasse(v))}</td>` : ''}<td>${estoqueTam(v.nome)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      ${p.variacoes.length ? `<h3>${esc(p.variacao_rotulo)}</h3><div class="tabela-wrap"><table><thead><tr><th>${esc(p.variacao_rotulo)}</th><th>Preço</th>${mostraRepasse ? `<th>Repasse</th>${vendedora ? '<th>Fica com você</th>' : ''}` : ''}<th>Estoque</th></tr></thead><tbody>
+        ${p.variacoes.map((v) => `<tr><td>${esc(v.nome)}</td><td>${brl(usaRevenda(modo) ? repasse(v) : precoLoja(v))}</td>${mostraRepasse ? `<td>${repasse(v) === null ? '—' : brl(repasse(v))}</td>${vendedora ? `<td>${repasse(v) === null ? '—' : brl(precoLoja(v) - repasse(v))}</td>` : ''}` : ''}<td>${estoqueTam(v.nome)}</td></tr>`).join('')}</tbody></table></div>` : ''}
       ${p.cores.length ? `<h3>Cores</h3><div class="caixas-cor">${p.cores.map((c) => `<span class="caixa-cor">${esc(c)}</span>`).join('')}</div>` : ''}
       ${porGrade ? `<h3>Estoque por ${p.variacoes.length ? 'tamanho' : ''}${p.variacoes.length && p.cores.length ? ' e ' : ''}${p.cores.length ? 'cor' : ''}</h3><div class="tabela-wrap"><table><thead><tr><th></th>${cores.map((c) => `<th>${esc(c || '—')}</th>`).join('')}</tr></thead><tbody>
         ${tamanhos.map((t) => `<tr><th>${esc(t || '—')}</th>${cores.map((c) => { const n = Number(grade[`${t}|${c}`]) || 0; return `<td class="${n ? '' : 'vermelho'}">${n}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>` : ''}
@@ -259,6 +259,13 @@
   const detalhe = (i) => [i.variacao, i.cor, ...(i.personalizacoes || []).filter((x) => x.valor).map((x) => `“${x.valor}”`), i.personalizacao && `“${i.personalizacao}”`]
     .filter(Boolean).map((x) => ` <strong class="vermelho">· ${esc(x)}</strong>`).join('');
 
+  /** Encomenda (acima do estoque): a cor ainda pode ser escolhida no carrinho quando o produto tem mais de uma. */
+  function seletorCorEncomenda(i, idx) {
+    const p = catalogo.find((x) => x.id === i.produto_id);
+    if (!p || p.cores.length < 2) return '';
+    return `<label class="cor-encomenda">Cor da encomenda <select data-cor-encomenda="${idx}" aria-label="Cor da encomenda">${!i.cor ? '<option value="">Escolha…</option>' : ''}${p.cores.map((c) => `<option ${c === i.cor ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>`;
+  }
+
   function itensCarrinhoHtml(modo) {
     const itens = carrinho[modo];
     if (!itens.length) return '<p class="suave" style="margin:.5rem 0">Toque nos produtos para adicionar.</p>';
@@ -270,8 +277,9 @@
           ? `<span class="suave">×</span> <input class="preco-item" data-preco="${idx}" inputmode="decimal" value="${reaisInput(i.preco_cents)}" aria-label="Preço unitário" style="width:5.5rem;padding:.25rem .4rem">
              ${i.preco_cents !== i.preco_sugerido_cents ? `<button type="button" class="link-btn" data-preco-padrao="${idx}" title="Voltar ao preço sugerido">sugerido ${brl(i.preco_sugerido_cents)}</button>` : ''}`
           : `<span class="suave">× ${brl(i.preco_cents)}</span>`}</div>
+        ${modo === 'pdv' && i.encomenda ? seletorCorEncomenda(i, idx) : ''}
         ${modo === 'pdv' ? `<label class="check-encomenda ${i.encomenda ? 'ativo' : ''}" title="Não tem agora: o cliente paga e a peça vai para a produção"><input type="checkbox" data-encomenda="${idx}" ${i.encomenda ? 'checked' : ''}> 📦 Encomendar${i.encomenda ? ' <span class="suave">· vai para a produção</span>' : ''}</label>` : ''}</div>
-      <span>${brl(i.preco_cents * i.quantidade)}<button type="button" class="link-btn vermelho" data-remover="${idx}" aria-label="Remover ${esc(i.nome)}" title="Remover do carrinho" style="display:block;margin-left:auto">🗑 Remover</button></span></div>`).join('')
+      <span>${brl(i.preco_cents * i.quantidade)}<button type="button" class="link-btn vermelho" data-remover="${idx}" aria-label="Remover ${esc(i.nome)}" title="${i.encomenda ? 'Cancelar esta encomenda' : 'Remover do carrinho'}" style="display:block;margin-left:auto">${i.encomenda ? '✖ Cancelar encomenda' : '🗑 Remover'}</button></span></div>`).join('')
       + `<div style="text-align:right;margin-top:.4rem"><button type="button" class="link-btn" data-limpar>Limpar carrinho</button></div>`;
   }
 
@@ -282,6 +290,15 @@
         const item = carrinho[modo][Number(p.dataset.preco)];
         const v = centavos(p.value);
         if (v === null || v === undefined || Number.isNaN(v) || v < 0) toast('Preço inválido.'); else item.preco_cents = v;
+        return aoMudar();
+      }
+      const corEnc = e.target.closest('[data-cor-encomenda]');
+      if (corEnc) {
+        const item = carrinho[modo][Number(corEnc.dataset.corEncomenda)];
+        item.cor = corEnc.value;
+        // se já existe uma linha igual (mesma cor, encomenda), junta as quantidades
+        const lista = carrinho[modo], outra = lista.find((x) => x !== item && x.encomenda && x.produto_id === item.produto_id && x.variacao === item.variacao && x.cor === item.cor && JSON.stringify(x.personalizacoes) === JSON.stringify(item.personalizacoes));
+        if (outra) { outra.quantidade += item.quantidade; lista.splice(lista.indexOf(item), 1); }
         return aoMudar();
       }
       const c = e.target.closest('[data-encomenda]'); if (!c) return;
@@ -400,7 +417,7 @@
       <div class="pdv ${carrinhoRecolhido ? 'carrinho-fechado' : ''}" id="pdv-area">
         <div class="grade-pdv" id="grade"></div>
         <form class="caixa carrinho-pdv ${carrinhoRecolhido ? 'recolhido' : ''}" id="form-pdv">
-          <button type="button" class="cab-carrinho" id="retrair-carrinho" aria-expanded="${!carrinhoRecolhido}"><span>🛒 Carrinho <span class="suave" id="resumo-carrinho"></span></span><span class="seta" aria-hidden="true"></span></button>
+          <button type="button" class="cab-carrinho" id="retrair-carrinho" aria-expanded="${!carrinhoRecolhido}"><span>🛒 Meu carrinho <span class="suave" id="resumo-carrinho"></span></span><span class="seta" aria-hidden="true"></span></button>
           <div id="itens-pdv"></div>
           <div class="resumo" style="position:static" id="totais-pdv"></div>
           ${me.papel !== 'vendedora' ? `<div class="campo"><label for="pdv-cupom">Cupom</label><div class="copiar">
@@ -416,7 +433,7 @@
           <div class="campo"><label for="pdv-obs">Observação <span class="suave">(opcional)</span></label><input id="pdv-obs" autocomplete="off"></div>
           <button class="btn bloco" id="finalizar"><span>Finalizar venda</span></button>
         </form>
-        <button type="button" class="carrinho-alca" id="alca-carrinho" aria-label="Recolher o carrinho"><span class="a-seta" aria-hidden="true"></span><span>🛒</span><span class="a-n" id="a-n"></span></button>
+        <button type="button" class="carrinho-alca" id="alca-carrinho" aria-label="Recolher o carrinho"><span class="a-seta" aria-hidden="true"></span><span>🛒</span><span class="a-rot">Meu carrinho</span><span class="a-n" id="a-n"></span></button>
       </div>
       <h2 style="margin-top:2rem">Vendas de hoje ${socio ? '' : '(suas)'}</h2>
       <div class="cards-resumo">
