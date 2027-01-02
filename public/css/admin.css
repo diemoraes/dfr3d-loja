@@ -174,3 +174,17 @@ tbody tr:hover { background: var(--painel); }
 .kit-qtd button { background: #0d0d10; border: 0; color: #fff; width: 28px; height: 28px; border-radius: 50%; cursor: pointer; font-size: 1rem; line-height: 1; }
 .kit-qtd b { min-width: 1.2rem; text-align: center; font-size: .88rem; }
 @media (max-width: 800px) { .kit-chip > button { padding: .65rem .9rem; } .kit-qtd button { width: 34px; height: 34px; } }
+/* PDV: encomenda (não tinha para entregar na hora) e entregas por item */
+.card-pdv.esgotado { border-style: dashed; }
+.check-encomenda { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-top: .45rem; font-size: .85rem; cursor: pointer; border: 1px dashed var(--linha); border-radius: 8px; padding: .35rem .6rem; max-width: 100%; }
+.check-encomenda.ativo { border-color: var(--amarelo); background: rgba(234, 179, 8, .1); }
+.check-encomenda input { width: auto; margin: 0; }
+.aviso-encomenda { border-color: var(--amarelo); padding: .9rem 1rem; margin-bottom: 1rem; }
+.entrega-item.pronta { border-color: var(--verde); }
+.item-entrega { border-top: 1px solid var(--linha); padding: .55rem 0; font-size: .92rem; }
+.item-entrega.feito { opacity: .65; }
+.contagem-entrega { display: flex; flex-wrap: wrap; gap: .3rem 1rem; font-size: .85rem; margin: .25rem 0; }
+.contagem-entrega .verde, .verde { color: #4ade80; }
+.entregar-linha { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-top: .35rem; }
+.entregar-linha input { width: 80px; }
+.coluna-prod[data-coluna="prioridade"] { border-color: var(--vermelho); background: rgba(225, 10, 20, .06); }

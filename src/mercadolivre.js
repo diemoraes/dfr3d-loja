@@ -351,17 +351,22 @@ export async function processarNotificacao(corpo) {
   if (pedido.status !== 'paid') return;
   const processados = lerAjuste('ml_pedidos_processados', []);
   if (processados.includes(pedido.id)) return;
-  const alterados = [], vendidos = [];
+  const alterados = [], vendidos = [], faltam = [];
   for (const item of pedido.order_items || []) {
     // produto pode estar ligado a mais de um anúncio (cores importadas juntas, nas duas contas)
     const vinc = db.prepare('SELECT produto_id FROM ml_vinculos WHERE ml_item_id = ?').get(item.item.id);
-    let p = vinc ? db.prepare('SELECT * FROM produtos WHERE id = ? AND estoque IS NOT NULL').get(vinc.produto_id) : null;
+    let p = vinc ? db.prepare('SELECT * FROM produtos WHERE id = ?').get(vinc.produto_id) : null;
     if (!p) {
       // Transição: sem vínculo, procura pela coluna como antes
-      p = db.prepare("SELECT * FROM produtos WHERE estoque IS NOT NULL AND ml_item_id != ''").all()
+      p = db.prepare("SELECT * FROM produtos WHERE ml_item_id != ''").all()
         .find((x) => idsDoProduto(x.ml_item_id).includes(item.item.id));
     }
     if (!p) continue;
+    // Vendido sem peça pronta (feito sob demanda, ou estoque menor que a venda): vai para a fila de prioridade da produção
+    const cor = (item.item.variation_attributes || []).map((v) => v.value_name).filter(Boolean).join(' / ');
+    const falta = p.estoque === null ? item.quantity : Math.max(item.quantity - Math.max(p.estoque, 0), 0);
+    if (falta) faltam.push({ nome: p.nome, quantidade: falta, cor });
+    if (p.estoque === null) continue;
     db.prepare('UPDATE produtos SET estoque = MAX(estoque - ?, 0) WHERE id = ?').run(item.quantity, p.id);
     alterados.push(p.id);
     vendidos.push({ nome: p.nome, quantidade: item.quantity, restante: Math.max(p.estoque - item.quantity, 0) });
@@ -369,6 +374,7 @@ export async function processarNotificacao(corpo) {
   salvarAjuste('ml_pedidos_processados', [pedido.id, ...processados].slice(0, 500));
   if (alterados.length) console.log(`Mercado Livre: venda ${pedido.id} baixou estoque de ${alterados.length} produto(s).`);
   if (vendidos.length) emitir('ml:venda', { pedidoMl: pedido.id, itens: vendidos });
+  if (faltam.length) emitir('ml:producao', { pedidoMl: pedido.id, itens: faltam });
   emitir('estoque:alterado:ml', alterados);
 }
 

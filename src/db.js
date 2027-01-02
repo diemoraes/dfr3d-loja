@@ -367,7 +367,8 @@ adicionarColuna('producao_cartoes', 'custo_cents', 'INTEGER');          // custo
 adicionarColuna('producao_cartoes', 'imprimindo_desde', 'TEXT');        // quando entrou em Imprimindo (tempo que falta)
 adicionarColuna('pedidos', 'insumos_usados', "TEXT DEFAULT '[]'");
 adicionarColuna('insumo_compras', 'fornecedor_id', 'INTEGER');
-adicionarColuna('insumos', 'na_venda', 'INTEGER DEFAULT 0');             // 0 não aparece · 1 escolher na venda · 2 vai em toda venda
+adicionarColuna('insumos', 'na_venda', 'INTEGER DEFAULT 0');
+adicionarColuna('producao_cartoes', 'pedido_item', 'INTEGER');           // qual item do pedido este cartão produz (entrega por item)             // 0 não aparece · 1 escolher na venda · 2 vai em toda venda
 adicionarColuna('pedidos', 'custo_insumos_cents', 'INTEGER DEFAULT 0');  // custo do kit da venda (sacola, cartões…)       // sacolas do PDV [{insumo_id, quantidade}] (voltam se cancelar)
 if (!ehMysql) db.exec('CREATE INDEX IF NOT EXISTS idx_pedidos_cliente ON pedidos(cliente_id); CREATE INDEX IF NOT EXISTS idx_pedidos_email ON pedidos(cliente_email);');
 
@@ -415,6 +416,7 @@ if (ehMysql) {
   adicionarColunaMysql('pedidos', 'insumos_usados', 'TEXT');
   adicionarColunaMysql('insumo_compras', 'fornecedor_id', 'INT NULL');
   adicionarColunaMysql('insumos', 'na_venda', 'TINYINT DEFAULT 0');
+  adicionarColunaMysql('producao_cartoes', 'pedido_item', 'INT NULL');
   adicionarColunaMysql('pedidos', 'custo_insumos_cents', 'INT DEFAULT 0');
   const emailCliente = db.prepare("SELECT IS_NULLABLE n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'clientes' AND COLUMN_NAME = 'email'").get();
   if (emailCliente?.n === 'NO') db.exec('ALTER TABLE clientes MODIFY email VARCHAR(190) NULL');
@@ -624,7 +626,7 @@ export function salvarAjuste(chave, valor) {
 export function reservarEstoque(itens) {
   const alterados = [];
   for (const item of itens) {
-    if (!item.produto_id) continue;
+    if (!item.produto_id || item.encomenda) continue; // encomenda: feito para o cliente, não sai do estoque
     const r = db.prepare('UPDATE produtos SET estoque = estoque - ? WHERE id = ? AND estoque IS NOT NULL AND estoque >= ?')
       .run(item.quantidade, item.produto_id, item.quantidade);
     if (r.changes === 0) {
@@ -638,7 +640,7 @@ export function reservarEstoque(itens) {
 function devolverEstoque(itens) {
   const alterados = [];
   for (const item of itens) {
-    if (!item.produto_id) continue;
+    if (!item.produto_id || item.encomenda) continue; // encomenda: feito para o cliente, não sai do estoque
     const r = db.prepare('UPDATE produtos SET estoque = estoque + ? WHERE id = ? AND estoque IS NOT NULL').run(item.quantidade, item.produto_id);
     if (r.changes) alterados.push(item.produto_id);
   }
@@ -648,7 +650,7 @@ function devolverEstoque(itens) {
 function baixarEstoqueForcado(itens) {
   const alterados = [];
   for (const item of itens) {
-    if (!item.produto_id) continue;
+    if (!item.produto_id || item.encomenda) continue; // encomenda: feito para o cliente, não sai do estoque
     const r = db.prepare('UPDATE produtos SET estoque = MAX(estoque - ?, 0) WHERE id = ? AND estoque IS NOT NULL').run(item.quantidade, item.produto_id);
     if (r.changes) alterados.push(item.produto_id);
   }

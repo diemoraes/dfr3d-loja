@@ -249,6 +249,7 @@ export const TABELAS_MYSQL = [
     repasse_cents INT NULL,
     revenda_cents INT NULL,
     pedido_codigo ${V(40)},
+    pedido_item INT NULL,
     insumos TEXT,
     insumos_baixados TINYINT DEFAULT 0,
     filamentos TEXT,

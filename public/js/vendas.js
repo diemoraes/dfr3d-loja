@@ -41,6 +41,7 @@
         <img src="/img/logo-transparente.png" alt="DFR 3D">
         <button data-aba="pdv">🧾 PDV</button>
         ${vendedora ? '<button data-aba="revenda">📦 Encomendas</button>' : ''}
+        <button data-aba="entregar">✅ A entregar <span class="badge" id="b-entregar" hidden></span></button>
         <button data-aba="senha">🔑 Senha</button>
         <div class="rodape-menu"><span class="suave" style="font-size:.85rem;padding:.4rem .9rem">Olá, ${esc(me.nome)}</span>${vendedora ? '' : '<a href="/admin">Painel ↗</a>'}<a href="#" id="sair">Sair</a></div>
       </aside>
@@ -49,7 +50,8 @@
     $('#sair').onclick = async (e) => { e.preventDefault(); await api('/api/admin/logout', { method: 'POST' }); LoginPainel.mostrar($('#app'), iniciar); };
     dicaInstalar();
     const pedida = location.hash.slice(1);
-    irPara(['pdv', 'senha'].includes(pedida) || (pedida === 'revenda' && vendedora) ? pedida : (vendedora ? 'revenda' : 'pdv'));
+    contarAEntregar();
+    irPara(['pdv', 'senha', 'entregar'].includes(pedida) || (pedida === 'revenda' && vendedora) ? pedida : (vendedora ? 'revenda' : 'pdv'));
   }
 
   // iPhone no Safari (ainda não instalado): ensina a "baixar como app"
@@ -85,7 +87,7 @@
   function irPara(nova) {
     aba = nova; history.replaceState(null, '', '#' + nova);
     document.querySelectorAll('aside [data-aba]').forEach((b) => b.classList.toggle('ativo', b.dataset.aba === nova));
-    ({ pdv, revenda, senha }[nova])().catch((e) => toast(e.message));
+    ({ pdv, revenda, senha, entregar }[nova])().catch((e) => toast(e.message));
   }
 
   // ---------- Catálogo e escolha de opções (compartilhado entre PDV e revenda) ----------
@@ -104,8 +106,8 @@
       const preco = usaRevenda(modo)
         ? `<strong>${brl(p.preco_revenda_cents)}</strong><div class="suave" style="font-size:.78rem">loja ${brl(p.preco_original_cents)}</div>`
         : `<strong>${p.variacoes.length ? 'a partir de ' : ''}${brl(p.preco_cents)}</strong>${p.promo_pct ? ` <span class="suave" style="font-size:.78rem">-${p.promo_pct}%</span>` : ''}`;
-      const estoque = modo === 'pdv' && !p.sob_demanda ? `<div class="suave" style="font-size:.78rem">${p.estoque > 0 ? `${p.estoque} em estoque` : 'Esgotado'}</div>` : '';
-      return `<button type="button" class="card-pdv" data-produto="${p.id}" ${esgotado ? 'disabled' : ''}>
+      const estoque = modo === 'pdv' && !p.sob_demanda ? `<div class="suave" style="font-size:.78rem">${p.estoque > 0 ? `${p.estoque} em estoque` : '📦 Esgotado · vira encomenda'}</div>` : '';
+      return `<button type="button" class="card-pdv ${esgotado ? 'esgotado' : ''}" data-produto="${p.id}">
         <div class="mini-foto">${foto(p.imagens[0])}</div><div class="nome">${esc(p.nome)}</div>${preco}${estoque}</button>`;
     }).join('');
   }
@@ -124,14 +126,16 @@
   }
 
   function adicionar(modo, item) {
-    const chave = (i) => JSON.stringify([i.produto_id, i.variacao, i.cor, i.personalizacoes]);
+    const chave = (i) => JSON.stringify([i.produto_id, i.variacao, i.cor, i.personalizacoes, Boolean(i.encomenda)]);
     const igual = carrinho[modo].find((i) => chave(i) === chave(item));
     if (igual) igual.quantidade += item.quantidade; else carrinho[modo].push(item);
   }
 
   function escolher(p, modo, aoMudar) {
     const campos = modo === 'pdv' ? p.personalizacao_campos : [];
-    const base = { produto_id: p.id, nome: p.nome, imagem: p.imagens[0] || '', variacao: '', cor: '', personalizacoes: [], quantidade: 1 };
+    // Esgotado no PDV: entra como encomenda (o cliente paga agora e a peça vai para a produção)
+    const base = { produto_id: p.id, nome: p.nome, imagem: p.imagens[0] || '', variacao: '', cor: '', personalizacoes: [], quantidade: 1,
+      prazo_dias: p.prazo_dias || 0, ...(modo === 'pdv' && !p.disponivel ? { encomenda: true } : {}) };
     if (!p.variacoes.length && !p.cores.length && !campos.length) {
       adicionar(modo, { ...base, preco_cents: precoDe(p, modo, ''), preco_loja_cents: p.preco_original_cents });
       toast(`+1 ${p.nome}`);
@@ -168,11 +172,17 @@
       <div>${esc(i.nome)}${detalhe(i)}<div class="qtd-pdv">
         <button type="button" class="btn pequeno contorno" data-menos="${idx}" aria-label="Diminuir">−</button><span>${i.quantidade}</span>
         <button type="button" class="btn pequeno contorno" data-mais="${idx}" aria-label="Aumentar">+</button>
-        <span class="suave">× ${brl(i.preco_cents)}</span></div></div>
+        <span class="suave">× ${brl(i.preco_cents)}</span></div>
+        ${modo === 'pdv' ? `<label class="check-encomenda ${i.encomenda ? 'ativo' : ''}" title="Não tem agora: o cliente paga e a peça vai para a produção"><input type="checkbox" data-encomenda="${idx}" ${i.encomenda ? 'checked' : ''}> 📦 Encomendar${i.encomenda ? ' <span class="suave">· vai para a produção</span>' : ''}</label>` : ''}</div>
       <span>${brl(i.preco_cents * i.quantidade)}</span></div>`).join('');
   }
 
   function ligarQuantidades(el, modo, aoMudar) {
+    el.onchange = (e) => {
+      const c = e.target.closest('[data-encomenda]'); if (!c) return;
+      carrinho[modo][Number(c.dataset.encomenda)].encomenda = c.checked;
+      aoMudar();
+    };
     el.onclick = (e) => {
       const menos = e.target.closest('[data-menos]'), mais = e.target.closest('[data-mais]');
       if (!menos && !mais) return;
@@ -184,7 +194,7 @@
   }
 
   const subtotal = (modo) => carrinho[modo].reduce((s, i) => s + i.preco_cents * i.quantidade, 0);
-  const paraApi = (i) => ({ produto_id: i.produto_id, quantidade: i.quantidade, variacao: i.variacao, cor: i.cor, personalizacoes: i.personalizacoes });
+  const paraApi = (i) => ({ produto_id: i.produto_id, quantidade: i.quantidade, variacao: i.variacao, cor: i.cor, personalizacoes: i.personalizacoes, encomenda: Boolean(i.encomenda) });
 
   // ---------- PDV ----------
   let formaPdv = '', cupomPdv = '', descontoCupom = 0, clientePdv = null;
@@ -266,10 +276,11 @@
             <input id="pdv-cupom" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${esc(cupomPdv)}" placeholder="Código do cupom" style="text-transform:uppercase">
             <button type="button" class="btn pequeno contorno" id="aplicar-cupom"><span>${cupomPdv ? 'Tirar' : 'Aplicar'}</span></button></div>
             <div class="ajuda" id="cupom-info"></div></div>` : ''}
-          ${socio ? '<div class="campo"><label for="pdv-desc">Desconto (R$)</label><input id="pdv-desc" inputmode="decimal" placeholder="0,00"></div>' : ''}
+          ${socio ? '<div class="campo"><label for="pdv-desc">Desconto (R$)</label><input id="pdv-desc" inputmode="decimal" placeholder="0,00"><div class="ajuda" id="desc-max"></div></div>' : ''}
           <div class="campo"><label>Pagamento</label><div class="formas-pdv">${Object.entries(historico.formas).map(([k, v]) => `<button type="button" class="btn pequeno ${k === formaPdv ? '' : 'contorno'}" data-forma="${k}"><span>${esc(v)}</span></button>`).join('')}</div></div>
           <div class="campo"><label>📦 Itens da venda <span class="suave">(sacola, cartões… toque para marcar)</span></label><div id="kit-pdv"></div></div>
-          <div class="campo"><label for="pdv-busca-cliente">Cliente <span class="suave">(opcional)</span></label>
+          <div id="encomenda-pdv"></div>
+          <div class="campo"><label for="pdv-busca-cliente">Cliente <span class="suave" id="cliente-obrig">(opcional)</span></label>
             <div id="cliente-pdv"></div></div>
           <div class="campo"><label for="pdv-obs">Observação <span class="suave">(opcional)</span></label><input id="pdv-obs" autocomplete="off"></div>
           <button class="btn bloco" id="finalizar"><span>Finalizar venda</span></button>
@@ -289,9 +300,16 @@
       </tbody></table></div>` : '<div class="caixa vazio"><p class="suave">Nenhuma venda no PDV ainda.</p></div>'}
       ${socio ? '<p class="ajuda">Para cancelar uma venda (o estoque volta), abra o pedido no painel → Pedidos e mude o status para Cancelado.</p>' : ''}`;
 
+    const maxPct = historico.desconto_max_pct;
     const totais = () => {
       const desc = socio ? centavos($('#pdv-desc').value) || 0 : 0;
       const sub = subtotal('pdv');
+      const maximo = Math.floor(sub * maxPct / 100);
+      const passou = desc + descontoCupom > maximo;
+      if ($('#desc-max')) {
+        $('#desc-max').className = passou ? 'ajuda vermelho' : 'ajuda';
+        $('#desc-max').textContent = `Máximo ${maxPct}% = ${brl(maximo)}${descontoCupom ? ` (o cupom já usa ${brl(descontoCupom)})` : ''}${passou ? ' — passou do limite' : ''}`;
+      }
       $('#totais-pdv').innerHTML = `${desc || descontoCupom ? `<div class="linha"><span>Subtotal</span><span>${brl(sub)}</span></div>` : ''}
         ${descontoCupom ? `<div class="linha desconto"><span>Cupom ${esc(cupomPdv)}</span><span>- ${brl(descontoCupom)}</span></div>` : ''}
         ${desc ? `<div class="linha desconto"><span>Desconto</span><span>- ${brl(desc)}</span></div>` : ''}
@@ -311,6 +329,7 @@
     };
     const atualizar = () => {
       $('#itens-pdv').innerHTML = itensCarrinhoHtml('pdv');
+      caixaEncomenda();
       totais();
       if (cupomPdv) conferirCupom();
     };
@@ -337,14 +356,17 @@
       e.preventDefault();
       if (!carrinho.pdv.length) return toast('Adicione pelo menos um produto.');
       if (!formaPdv) return toast('Escolha a forma de pagamento.');
+      const temEncomenda = carrinho.pdv.some((i) => i.encomenda);
+      if (temEncomenda && !clientePdv) return toast('Venda com encomenda: escolha ou cadastre o cliente (para avisar quando ficar pronto).');
       const desconto = socio ? centavos($('#pdv-desc').value) || 0 : 0;
       if (!Number.isFinite(desconto) || desconto < 0) return toast('Desconto inválido.');
+      if (desconto + descontoCupom > Math.floor(subtotal('pdv') * maxPct / 100)) return toast(`O desconto máximo é de ${maxPct}% (cupom + desconto).`);
       const botao = $('#finalizar'); botao.disabled = true;
       try {
         const r = await api('/api/vendas/pdv', { method: 'POST', body: { itens: carrinho.pdv.map(paraApi), forma_pagamento: formaPdv, desconto_cents: desconto, kit: kit.valor(), cupom: cupomPdv,
-          cliente_id: clientePdv?.id || null, observacoes: $('#pdv-obs').value } });
+          cliente_id: clientePdv?.id || null, observacoes: $('#pdv-obs').value, prazo_dias: temEncomenda ? $('#pdv-prazo').value : undefined } });
         carrinho.pdv = []; formaPdv = ''; cupomPdv = ''; descontoCupom = 0; clientePdv = null;
-        toast(`Venda ${r.codigo} registrada: ${brl(r.total_cents)}`);
+        toast(r.encomenda ? `Venda ${r.codigo} registrada. Encomenda na produção (prazo ${r.prazo_dias} dia(s)). Acompanhe em “A entregar”.` : `Venda ${r.codigo} registrada: ${brl(r.total_cents)}`);
         pdv();
       } catch (err) { toast(err.message); botao.disabled = false; }
     };
@@ -401,6 +423,113 @@
         revenda();
       } catch (err) { toast(err.message); botao.disabled = false; }
     };
+  }
+
+  // Itens encomendados no carrinho: prazo de entrega e cliente obrigatório
+  function caixaEncomenda() {
+    const box = $('#encomenda-pdv'); if (!box) return;
+    const encomendas = carrinho.pdv.filter((i) => i.encomenda);
+    $('#cliente-obrig').textContent = encomendas.length ? '(obrigatório: tem encomenda)' : '(opcional)';
+    if (!encomendas.length) { box.innerHTML = ''; return; }
+    const pecas = encomendas.reduce((n, i) => n + i.quantidade, 0);
+    const padrao = Math.max(1, ...encomendas.map((i) => i.prazo_dias || 0));
+    if (!box.querySelector('#pdv-prazo')) {
+      box.innerHTML = `<div class="caixa aviso-encomenda"><div id="enc-resumo"></div>
+        <div class="campo" style="margin:.6rem 0 0"><label for="pdv-prazo">Prazo para entregar (dias)</label><input id="pdv-prazo" type="number" min="1" max="120" value="${padrao}"></div>
+        <div class="ajuda">O cliente paga agora. As peças vão para a produção e, quando ficarem prontas, aparecem em “✅ A entregar”.</div></div>`;
+    }
+    $('#enc-resumo').innerHTML = `📦 <b>${pecas} peça(s) para encomendar</b>: ${encomendas.map((i) => `${i.quantidade}× ${esc(i.nome)}`).join(', ')}`;
+  }
+
+  // ---------- A entregar: vendas do balcão pagas, em produção ou prontas ----------
+  async function contarAEntregar() {
+    try {
+      const lista = await api('/api/vendas/a-entregar');
+      const b = $('#b-entregar');
+      const prontas = lista.filter((p) => p.status === 'pronto_retirada').length;
+      if (b) { b.hidden = !lista.length; b.textContent = prontas ? `${prontas} pronta(s)` : lista.length; }
+      return lista;
+    } catch { return []; }
+  }
+
+  async function entregar() {
+    const c = $('#conteudo');
+    c.innerHTML = '<p class="carregando">Carregando…</p>';
+    const lista = await contarAEntregar();
+    const socio = me.papel === 'socio';
+    const dataBr = (d) => (d ? d.split('-').reverse().join('/') : '');
+    const hoje = new Date().toLocaleDateString('sv-SE');
+    const zap = (p) => {
+      const d = String(p.cliente_telefone || '').replace(/[^0-9]/g, '');
+      const txt = p.status === 'pronto_retirada' ? `Olá ${p.cliente_nome.split(' ')[0]}! Sua encomenda ${p.codigo} da DFR 3D está pronta para retirada. 😊`
+        : `Olá ${p.cliente_nome.split(' ')[0]}! Aqui é da DFR 3D, sobre a sua encomenda ${p.codigo}.`;
+      return d ? `https://wa.me/${d.length <= 11 ? '55' + d : d}?text=${encodeURIComponent(txt)}` : '';
+    };
+    c.innerHTML = `<div class="cabecalho"><h1>A entregar</h1></div>
+      <p class="ajuda" style="margin-top:-.8rem">Vendas do balcão já pagas com peças encomendadas. Quando a produção termina todas as peças, a venda passa sozinha para <b>Pronto para retirada</b>.</p>
+      ${lista.length ? lista.map((p) => {
+        const atrasado = p.status === 'em_producao' && p.previsto && p.previsto < hoje;
+        const link = zap(p);
+        const itemHtml = (i) => {
+          if (!i.encomenda) return `<div class="item-entrega feito">✔ ${i.quantidade}× ${esc(i.nome)} <span class="suave">· levou na hora</span></div>`;
+          const sugestao = i.para_retirar || i.faltam;
+          return `<div class="item-entrega ${i.faltam ? '' : 'feito'}">
+            <div><b>📦 ${i.quantidade}× ${esc(i.nome)}</b>${[i.variacao, i.cor].filter(Boolean).map((x) => ` · ${esc(x)}`).join('')}${i.personalizacao ? ` <span class="suave">“${esc(i.personalizacao)}”</span>` : ''}</div>
+            <div class="contagem-entrega">
+              <span>✔ <b>${i.entregue}</b> entregue(s)</span>
+              ${i.faltam ? `<span class="${i.para_retirar ? 'verde' : ''}">🟢 <b>${i.para_retirar}</b> pronta(s) para retirar</span><span>⏳ faltam <b>${i.faltam}</b></span>` : '<span class="verde">tudo entregue</span>'}
+            </div>
+            ${(i.entregas || []).length ? `<div class="suave" style="font-size:.8rem">Retiradas: ${i.entregas.map((e) => `${e.quantidade} em ${data(e.em)} (${esc(e.por)})`).join(' · ')}</div>` : ''}
+            ${i.faltam ? `<div class="entregar-linha">
+              <input type="number" min="1" max="${i.faltam}" value="${sugestao}" data-qtd-entrega="${i.indice}" aria-label="Quantas entregar agora">
+              <button type="button" class="btn pequeno ${i.para_retirar ? '' : 'contorno'}" data-entregar="${p.id}" data-indice="${i.indice}"><span>Entregar</span></button>
+              ${i.para_retirar < i.faltam ? '<span class="suave" style="font-size:.8rem">(nem todas estão prontas no quadro)</span>' : ''}</div>` : ''}
+          </div>`;
+        };
+        const prontasTotal = p.itens.reduce((n, i) => n + (i.encomenda ? i.para_retirar : 0), 0);
+        return `<div class="caixa entrega-item ${p.status === 'pronto_retirada' ? 'pronta' : ''}" data-venda-bloco="${p.id}">
+          <div style="display:flex;justify-content:space-between;gap:.6rem;flex-wrap:wrap;align-items:center">
+            <div><strong>${esc(p.cliente_nome)}</strong> <span class="suave" style="font-size:.85rem">· ${esc(p.codigo)}</span></div>
+            <span class="status-pedido st-${p.status}">${esc(p.status_nome)}</span></div>
+          <div style="margin:.6rem 0">${p.itens.map(itemHtml).join('')}</div>
+          <div class="suave" style="font-size:.85rem">
+            ${p.producao.total ? `Produção: <b>${p.producao.prontas} de ${p.producao.total}</b> cartão(ões) pronto(s)${p.producao.imprimindo ? ` · ${p.producao.imprimindo} imprimindo` : ''}` : 'Sem peças no quadro de produção'}
+            ${p.previsto ? ` · previsto para <b class="${atrasado ? 'vermelho' : ''}">${dataBr(p.previsto)}${atrasado ? ' (atrasado)' : ''}</b>` : ''}
+            · vendido em ${data(p.criado_em)}${socio && p.vendedor ? ` por ${esc(p.vendedor)}` : ''}</div>
+          <div class="acoes-gaveta" style="margin-top:.7rem">
+            ${prontasTotal ? `<button type="button" class="btn pequeno" data-entregar-prontas="${p.id}"><span>✅ Entregar as ${prontasTotal} pronta(s)</span></button>` : ''}
+            ${p.status === 'em_producao' && socio ? `<button type="button" class="btn pequeno contorno" data-pronto="${p.id}"><span>Marcar tudo como pronto</span></button>` : ''}
+            ${link ? `<a class="btn pequeno contorno" href="${link}" target="_blank" rel="noopener"><span>${p.status === 'pronto_retirada' || prontasTotal ? '💬 Avisar que está pronto' : '💬 WhatsApp'}</span></a>` : ''}
+          </div></div>`;
+      }).join('') : '<div class="caixa vazio"><p class="suave">Nada para entregar. As vendas com itens encomendados aparecem aqui.</p></div>'}`;
+    const registrar = async (id, itens, botao) => {
+      botao.disabled = true;
+      try {
+        const r = await api(`/api/vendas/pdv/${id}/entregar`, { method: 'POST', body: { itens } });
+        toast(r.faltam ? `Entrega registrada. Faltam ${r.faltam} peça(s).` : 'Tudo entregue! Venda concluída.');
+        entregar();
+      } catch (err) { toast(err.message); botao.disabled = false; }
+    };
+    c.querySelectorAll('[data-entregar]').forEach((b) => b.onclick = () => {
+      const bloco = b.closest('[data-venda-bloco]');
+      const venda = lista.find((p) => p.id === Number(b.dataset.entregar));
+      const item = venda.itens[Number(b.dataset.indice)];
+      const qtd = Math.floor(Number(bloco.querySelector(`[data-qtd-entrega="${item.indice}"]`).value));
+      if (!(qtd >= 1 && qtd <= item.faltam)) return toast(`Entregue de 1 a ${item.faltam}.`);
+      if (qtd > item.para_retirar && !confirm(`Só ${item.para_retirar} estão prontas no quadro de produção. Entregar ${qtd} mesmo assim?`)) return;
+      registrar(venda.id, [{ indice: item.indice, quantidade: qtd }], b);
+    });
+    c.querySelectorAll('[data-entregar-prontas]').forEach((b) => b.onclick = () => {
+      const venda = lista.find((p) => p.id === Number(b.dataset.entregarProntas));
+      const itens = venda.itens.filter((i) => i.encomenda && i.para_retirar).map((i) => ({ indice: i.indice, quantidade: i.para_retirar }));
+      if (!confirm(`Registrar a entrega de ${itens.reduce((n, i) => n + i.quantidade, 0)} peça(s) pronta(s)?`)) return;
+      registrar(venda.id, itens, b);
+    });
+    c.querySelectorAll('[data-pronto]').forEach((b) => b.onclick = async () => {
+      b.disabled = true;
+      try { await api(`/api/vendas/pdv/${b.dataset.pronto}/pronto`, { method: 'POST' }); toast('Marcado como pronto para retirada.'); entregar(); }
+      catch (err) { toast(err.message); b.disabled = false; }
+    });
   }
 
   // ---------- Minha senha ----------

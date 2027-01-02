@@ -1,9 +1,13 @@
 // PDV (venda no balcão) e encomendas de revenda da vendedora — página /vendas
-import { db, gerarCodigo, produtoPublico, registrarHistorico, reservarEstoque, lerJson, dataHoraLocal, STATUS_REVENDA } from '../db.js';
+import { db, gerarCodigo, produtoPublico, registrarHistorico, reservarEstoque, atualizarStatusPedido, lerJson, dataHoraLocal, STATUS_PEDIDO, STATUS_REVENDA } from '../db.js';
 import { sendJson, readJson, HttpError, limpar, soDigitos, exigir, emailValido, cpfValido } from '../http.js';
 import { exigirUsuario, exigirAdmin } from '../auth.js';
 import { carregarItens, itensDoPedido, subtotalDe, precoRevenda, validarCupom, calcularTotais, descricaoCupom } from '../precos.js';
 import { emitir, eventos } from '../eventos.js';
+import { enviarParaProducao } from './producao.js';
+
+/** Desconto máximo numa venda do PDV (cupom + desconto manual somados), em % do valor dos produtos. */
+export const DESCONTO_MAX_PDV_PCT = 20;
 
 export const FORMAS_PDV = { dinheiro: 'Dinheiro', pix: 'Pix', credito: 'Cartão de crédito', debito: 'Cartão de débito' };
 
@@ -45,6 +49,9 @@ function gravarKit(pedido, kit) {
 
 // Pedido cancelado (PDV ou loja): o kit volta ao estoque; venda do PDV cancelada deixa a encomenda de revenda "Recusada"
 eventos.on('pedido:status', ({ pedido }) => {
+  if (pedido.status === 'entregue' && pedido.origem === 'pdv') {
+    db.prepare("UPDATE revenda_pedidos SET status = 'entregue', atualizado_em = datetime('now','localtime') WHERE pedido_codigo = ? AND status = 'em_preparacao'").run(pedido.codigo);
+  }
   if (pedido.status !== 'cancelado') return;
   if (pedido.origem === 'pdv') {
     db.prepare("UPDATE revenda_pedidos SET status = 'recusada', resposta = 'Venda do PDV cancelada', atualizado_em = datetime('now','localtime') WHERE pedido_codigo = ?").run(pedido.codigo);
@@ -60,7 +67,7 @@ eventos.on('pedido:status', ({ pedido }) => {
  * Cupom de frete grátis não vale no balcão; a revenda já paga o preço de revenda, então não usa cupom.
  */
 function valoresDaVenda(u, b) {
-  const itens = carregarItens(b.itens); // preço e estoque vêm do banco
+  const itens = carregarItens(b.itens, { permitirEncomenda: true }); // preço e estoque vêm do banco; encomenda não precisa de estoque
   const revendedora = u.papel === 'vendedora';
   const lojaCents = itens.map((i) => i.preco_cents);
   if (revendedora) for (const i of itens) {
@@ -78,8 +85,13 @@ function valoresDaVenda(u, b) {
   const descontoCupom = cupom ? calcularTotais({ itens, cupom, formaPagamento: 'balcao' }).desconto_cupom_cents : 0;
   const manual = Math.round(Number(b.desconto_cents) || 0);
   if (manual) exigir(u.papel === 'socio', 'Só os sócios podem dar desconto no PDV.');
-  exigir(manual >= 0 && manual <= subtotal - descontoCupom, 'Desconto inválido.');
+  exigir(manual >= 0, 'Desconto inválido.');
   const desconto = descontoCupom + manual;
+  const maximo = Math.floor(subtotal * DESCONTO_MAX_PDV_PCT / 100);
+  if (desconto > maximo) {
+    const brl = (c) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    throw new HttpError(400, `O desconto máximo é de ${DESCONTO_MAX_PDV_PCT}% (${brl(maximo)} nesta venda)${descontoCupom ? `, somando o cupom (${brl(descontoCupom)})` : ''}.`);
+  }
   return { itens, lojaCents, revendedora, subtotal, cupom, descontoCupom, desconto, total: subtotal - desconto };
 }
 
@@ -171,6 +183,18 @@ export function rotasVendas(r) {
     const kit = kitDaVenda(b.kit);
     const cliente = b.cliente_id ? db.prepare('SELECT * FROM clientes WHERE id = ?').get(Number(b.cliente_id)) : null;
     exigir(!b.cliente_id || cliente, 'Cliente não encontrado. Busque de novo.');
+    // Itens encomendados (não tinha para entregar na hora, mas o cliente já pagou): vão para a produção
+    const encomendados = itensPedido.filter((i) => i.encomenda);
+    let prazo = null;
+    if (encomendados.length) {
+      exigir(cliente, 'Venda com encomenda: escolha ou cadastre o cliente, para avisar quando ficar pronto.');
+      exigir(cliente.telefone || cliente.email, 'O cliente precisa ter WhatsApp ou e-mail para ser avisado.');
+      const padrao = Math.max(1, ...itens.filter((i) => i.encomenda).map((i) => i.produto.prazo_dias || 0));
+      prazo = Math.min(Math.max(Math.floor(Number(b.prazo_dias) || padrao), 1), 120);
+    }
+    const status = encomendados.length ? 'em_producao' : 'entregue';
+    // Entrega por item: o que tinha sai na hora; o encomendado começa com 0 entregue (entregas parciais depois)
+    if (encomendados.length) for (const i of itensPedido) i.entregue = i.encomenda ? 0 : i.quantidade;
     const codigo = gerarCodigo('PDV');
 
     db.exec('BEGIN IMMEDIATE');
@@ -180,22 +204,24 @@ export function rotasVendas(r) {
       const info = db.prepare(`INSERT INTO pedidos
         (codigo, status, origem, cliente_nome, cliente_email, cliente_telefone, entrega_tipo, entrega_servico, frete_cents,
          subtotal_cents, desconto_cents, total_cents, itens, observacoes, forma_pagamento, vendedor_id, estoque_baixado, insumos_usados, cupom, cupom_contado,
-         cliente_id, cliente_cpf)
-        VALUES (?, 'entregue', 'pdv', ?, ?, ?, 'retirada', 'Venda no balcão (PDV)', 0, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`).run(
-        codigo, cliente?.nome || limpar(b.cliente_nome, 120) || 'Venda no balcão', cliente?.email || '',
+         cliente_id, cliente_cpf, entrega_prazo)
+        VALUES (?, ?, 'pdv', ?, ?, ?, 'retirada', 'Venda no balcão (PDV)', 0, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`).run(
+        codigo, status, cliente?.nome || limpar(b.cliente_nome, 120) || 'Venda no balcão', cliente?.email || '',
         cliente?.telefone || soDigitos(b.cliente_telefone).slice(0, 13),
         subtotal, desconto, total, JSON.stringify(itensPedido), limpar(b.observacoes, 1000), b.forma_pagamento, u.id, '[]',
-        cupom?.codigo || '', cupom ? 1 : 0, cliente?.id ?? null, cliente?.cpf || '',
+        cupom?.codigo || '', cupom ? 1 : 0, cliente?.id ?? null, cliente?.cpf || '', prazo,
       );
       if (cupom) db.prepare('UPDATE cupons SET usos = usos + 1 WHERE codigo = ?').run(cupom.codigo);
       pedidoId = Number(info.lastInsertRowid);
       gravarKit({ id: pedidoId, insumos_usados: '[]' }, kit);
-      registrarHistorico(pedidoId, 'entregue', `Venda no PDV por ${u.nome} (${FORMAS_PDV[b.forma_pagamento]})${revendedora ? ' — preço de revenda' : ''}`);
+      registrarHistorico(pedidoId, status, `Venda no PDV por ${u.nome} (${FORMAS_PDV[b.forma_pagamento]})${revendedora ? ' — preço de revenda' : ''}`
+        + (encomendados.length ? ` — ${encomendados.reduce((n, i) => n + i.quantidade, 0)} peça(s) encomendada(s), prazo ${prazo} dia(s)` : ''));
+      if (encomendados.length) enviarParaProducao(codigo, `PDV — ${cliente.nome}`, encomendados.map((i) => ({ ...i, indice: itensPedido.indexOf(i) })));
       if (revendedora) {
         const itensRevenda = itensPedido.map((i, n) => ({ produto_id: i.produto_id, nome: i.nome, cor: i.cor, variacao: i.variacao, personalizacao: i.personalizacao,
           quantidade: i.quantidade, preco_cents: i.preco_cents, preco_loja_cents: lojaCents[n], imagem: i.imagem }));
-        db.prepare("INSERT INTO revenda_pedidos (codigo, usuario_id, status, itens, total_cents, observacoes, pedido_codigo) VALUES (?, ?, 'entregue', ?, ?, ?, ?)")
-          .run(gerarCodigo('REV'), u.id, JSON.stringify(itensRevenda), subtotal, [`Venda no PDV ${codigo} (${FORMAS_PDV[b.forma_pagamento]})`, limpar(b.observacoes, 900)].filter(Boolean).join(' · '), codigo);
+        db.prepare('INSERT INTO revenda_pedidos (codigo, usuario_id, status, itens, total_cents, observacoes, pedido_codigo) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .run(gerarCodigo('REV'), u.id, encomendados.length ? 'em_preparacao' : 'entregue', JSON.stringify(itensRevenda), subtotal, [`Venda no PDV ${codigo} (${FORMAS_PDV[b.forma_pagamento]})`, limpar(b.observacoes, 900)].filter(Boolean).join(' · '), codigo);
       }
       db.exec('COMMIT');
     } catch (err) {
@@ -203,7 +229,75 @@ export function rotasVendas(r) {
       throw err;
     }
     if (alterados.length) emitir('estoque:alterado', alterados);
-    sendJson(res, 201, { codigo, pedido_id: pedidoId, total_cents: total });
+    sendJson(res, 201, { codigo, pedido_id: pedidoId, total_cents: total, encomenda: encomendados.length > 0, prazo_dias: prazo });
+  });
+
+  // ---------- Encomendas do balcão: pagas, em produção ou prontas, ainda não entregues ----------
+  r.get('/api/vendas/a-entregar', (req, res) => {
+    const u = exigirUsuario(req);
+    const minhas = u.papel === 'socio' ? '' : ' AND p.vendedor_id = ?';
+    const lista = db.prepare(`SELECT p.id, p.codigo, p.status, p.cliente_nome, p.cliente_telefone, p.cliente_email, p.itens, p.total_cents, p.entrega_prazo, p.criado_em, us.nome AS vendedor
+      FROM pedidos p LEFT JOIN usuarios us ON us.id = p.vendedor_id
+      WHERE p.origem = 'pdv' AND p.status IN ('em_producao', 'pronto_retirada')${minhas} ORDER BY p.status DESC, p.id`).all(...(u.papel === 'socio' ? [] : [u.id]))
+      .map((p) => {
+        const cartoes = db.prepare('SELECT coluna, quantidade, pedido_item FROM producao_cartoes WHERE pedido_codigo = ?').all(p.codigo);
+        const [ano, mes, dia] = String(p.criado_em).slice(0, 10).split('-').map(Number); // dia da venda (horário de SP) + prazo
+        const previsto = p.entrega_prazo ? new Date(Date.UTC(ano, mes - 1, dia + p.entrega_prazo)).toISOString().slice(0, 10) : '';
+        // Por item: pedidas, entregues, prontas para retirar (no quadro e ainda não entregues) e quantas faltam
+        const itens = lerJson(p.itens).map((i, indice) => {
+          const entregue = i.entregue ?? (i.encomenda ? 0 : i.quantidade);
+          const prontas = cartoes.filter((c) => c.pedido_item === indice && c.coluna === 'pronto').reduce((n, c) => n + c.quantidade, 0);
+          return { ...i, indice, entregue, faltam: Math.max(i.quantidade - entregue, 0), para_retirar: Math.max(Math.min(prontas - entregue, i.quantidade - entregue), 0) };
+        });
+        return { ...p, status_nome: STATUS_PEDIDO[p.status], itens, previsto,
+          producao: { total: cartoes.length, prontas: cartoes.filter((c) => c.coluna === 'pronto').length,
+            imprimindo: cartoes.filter((c) => ['imprimindo', 'acabamento'].includes(c.coluna)).length } };
+      });
+    sendJson(res, 200, lista);
+  });
+
+  const vendaAguardando = (id) => {
+    const p = db.prepare("SELECT * FROM pedidos WHERE id = ? AND origem = 'pdv'").get(Number(id));
+    if (!p) throw new HttpError(404, 'Venda não encontrada.');
+    exigir(['em_producao', 'pronto_retirada'].includes(p.status), 'Esta venda não está aguardando produção/entrega.');
+    return p;
+  };
+
+  // Marcar como pronto à mão (sócios; normalmente a produção faz sozinha)
+  r.post('/api/vendas/pdv/:id/pronto', (req, res, { params }) => {
+    const u = exigirAdmin(req);
+    const p = vendaAguardando(params.id);
+    exigir(p.status === 'em_producao', 'Já está pronto para retirada.');
+    sendJson(res, 200, { ok: true, status: atualizarStatusPedido(p, 'pronto_retirada', `Marcado como pronto por ${u.nome}`).status });
+  });
+
+  // Entrega por item (pode ser parcial: 2 de 5). Quando tudo foi retirado, a venda vira "Entregue".
+  r.post('/api/vendas/pdv/:id/entregar', async (req, res, { params }) => {
+    const u = exigirUsuario(req);
+    const p = vendaAguardando(params.id);
+    if (u.papel !== 'socio' && p.vendedor_id !== u.id) throw new HttpError(403, 'Só quem fez a venda (ou um sócio) registra a entrega.');
+    const itens = lerJson(p.itens);
+    const corpo = await readJson(req);
+    const lista = (Array.isArray(corpo.itens) ? corpo.itens : []).map((x) => ({ indice: Number(x?.indice), quantidade: Math.floor(Number(x?.quantidade)) }));
+    exigir(lista.length, 'Escolha o que está sendo entregue.');
+    const agora = dataHoraLocal();
+    const entregues = [];
+    for (const { indice, quantidade } of lista) {
+      const item = itens[indice];
+      exigir(Number.isInteger(indice) && item, 'Item inválido. Atualize a página.');
+      const jaEntregue = item.entregue ?? (item.encomenda ? 0 : item.quantidade);
+      exigir(quantidade >= 1 && quantidade <= item.quantidade - jaEntregue, `${item.nome}: só faltam ${item.quantidade - jaEntregue} para entregar.`);
+      item.entregue = jaEntregue + quantidade;
+      item.entregas = [...(item.entregas || []), { quantidade, em: agora, por: u.nome }];
+      entregues.push(`${quantidade}× ${item.nome}`);
+    }
+    const faltam = itens.reduce((n, i) => n + i.quantidade - (i.entregue ?? (i.encomenda ? 0 : i.quantidade)), 0);
+    const nota = `Entregue por ${u.nome}: ${entregues.join(', ')}${faltam ? ` · faltam ${faltam} peça(s)` : ' · tudo entregue'}`.slice(0, 480);
+    db.prepare("UPDATE pedidos SET itens = ?, atualizado_em = datetime('now','localtime') WHERE id = ?").run(JSON.stringify(itens), p.id);
+    const atual = db.prepare('SELECT * FROM pedidos WHERE id = ?').get(p.id);
+    if (faltam) registrarHistorico(p.id, p.status, nota);
+    else atualizarStatusPedido(atual, 'entregue', nota);
+    sendJson(res, 200, { ok: true, faltam, status: faltam ? p.status : 'entregue' });
   });
 
   // Vendas recentes do PDV e o caixa do dia (vendedora vê só as dela)
@@ -217,7 +311,7 @@ export function rotasVendas(r) {
     const hoje = db.prepare(`SELECT p.forma_pagamento, COUNT(*) n, COALESCE(SUM(p.total_cents), 0) total FROM pedidos p
       WHERE p.origem = 'pdv' AND p.status != 'cancelado' AND p.criado_em >= ?${filtro} GROUP BY p.forma_pagamento`)
       .all(`${dataHoraLocal().slice(0, 10)} 00:00:00`, ...args);
-    sendJson(res, 200, { vendas, hoje, formas: FORMAS_PDV });
+    sendJson(res, 200, { vendas, hoje, formas: FORMAS_PDV, desconto_max_pct: DESCONTO_MAX_PDV_PCT });
   });
 
   // ---------- Encomendas de revenda ----------

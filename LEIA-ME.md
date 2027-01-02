@@ -36,7 +36,10 @@ Loja virtual em Node.js com vitrine, carrinho, Mercado Pago (Pix com desconto, c
   - **Outros insumos por peça:** argola do chaveiro, tag NFC etc., com os atalhos **+ Argola** e **+ NFC**. A quantidade é por peça (× quantidade do cartão) e sai do estoque em Pronto.
   - **⚠️ Perdas:** no cartão, registre a impressão que falhou (peças, até quantos % imprimiu, motivo e impressora).
     O filamento gasto sai do estoque e o custo da perda é calculado. "Desfazer" apaga a perda e devolve o filamento.
-- **Enviar para a produção:** botão no pedido (loja ou PDV) e na encomenda de revenda. Ele cria um cartão em "A imprimir" para cada item.
+- **🔥 Prioridade (vendido):** coluna antes de "A imprimir", só para peças já vendidas. Entram nela:
+  - as encomendas do PDV e os pedidos/encomendas de revenda enviados à produção;
+  - as **vendas do Mercado Livre sem peça pronta**: produto "feito sob demanda" ligado ao anúncio, ou estoque menor que a venda (entra só o que falta).
+- **Enviar para a produção:** botão no pedido (loja ou PDV) e na encomenda de revenda. Ele cria um cartão na Prioridade para cada item.
 - **🧵 Insumos:** filamentos, argolas, sacos, embalagens etc., com estoque em gramas, unidades ou metros e um aviso de mínimo.
   - Os insumos gastos em cada peça saem do estoque quando o cartão chega em **Pronto** e voltam se ele sair de lá.
   - Os que estão abaixo do mínimo aparecem no Resumo.
@@ -74,6 +77,8 @@ Loja virtual em Node.js com vitrine, carrinho, Mercado Pago (Pix com desconto, c
   - A venda baixa o estoque (e o do Mercado Livre) e aparece em **Pedidos** como "Entregue", com a marca "PDV" e quem vendeu.
   - Só os sócios dão desconto. Para cancelar uma venda, mude o pedido para "Cancelado": o estoque volta.
   - **🛒 Carrinho:** toque nos produtos quantas vezes quiser (cada toque soma 1) e ajuste com − / +. No celular, a barra vermelha mostra itens e total; "Ver carrinho" leva ao fechamento.
+  - **Desconto máximo de 20%:** cupom + desconto manual somados não passam de 20% do valor dos produtos. A tela mostra o limite de cada venda.
+    O número fica em `DESCONTO_MAX_PDV_PCT` (src/routes/vendas.js).
   - **Cupom:** os mesmos cupons do painel (% ou valor fixo). Frete grátis não vale no balcão, e as vendas da revenda não usam cupom (já são pelo preço de revenda). O uso do cupom é contado.
   - **Cliente:** busque por nome, WhatsApp ou CPF, ou toque em **+ Novo** e cadastre na hora (nome e WhatsApp; e-mail e CPF opcionais).
     O cliente entra no cadastro da loja (painel → Clientes, com o total comprado). Se já existir alguém com o mesmo WhatsApp, e-mail ou CPF, o sistema usa esse cadastro.
@@ -81,6 +86,14 @@ Loja virtual em Node.js com vitrine, carrinho, Mercado Pago (Pix com desconto, c
   - **Celular / app no iPhone:** o PDV foi feito para o celular (abas embaixo, produtos em 2 colunas, campos sem zoom).
     Para instalar: abra **/vendas** no Safari, toque em **Compartilhar** ⬆️ e em **Adicionar à Tela de Início**. Ele abre em tela cheia, com o ícone da DFR.
     O app instalado tem login próprio (entre uma vez nele).
+  - **📦 Encomendar (não tem agora, mas o cliente já pagou):** marque "Encomendar" no item do carrinho. Produto esgotado já entra marcado.
+    - O cliente é obrigatório (para avisar) e o prazo vem do "Dias p/ produzir" do produto (dá para mudar).
+    - A venda fica **paga** e **Em produção**. O que tinha sai na hora; o encomendado não mexe no estoque.
+    - Cada item encomendado vira um cartão na coluna **🔥 Prioridade (vendido)** do quadro de produção.
+    - Quando todas as peças ficam **Prontas** no quadro, a venda vira **Pronto para retirada** sozinha (com e-mail para o cliente, se tiver).
+    - **✅ A entregar** (no PDV e em painel → Encomendas): por item, quantas foram entregues, quantas estão prontas e quantas faltam.
+      A entrega pode ser parcial (2 de 5) e fica registrado quando e quem entregou. Quando tudo sai, a venda vira **Entregue**.
+    - Venda da revenda com encomenda fica "Em preparação" no histórico dela até a entrega. Venda cancelada deixa um aviso nos cartões da produção.
   - **📦 Itens da venda (kit):** sacola, cartão de visita, cartão de agradecimento, caixa… com botões de um toque e − / +. Os de "toda venda" já vêm marcados.
     Sai do estoque de insumos, a venda guarda o custo do kit e, se for cancelada, tudo volta.
     Nos pedidos da loja online, o mesmo kit fica no pedido do painel ("Salvar kit" ao embalar).

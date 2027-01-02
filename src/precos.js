@@ -3,8 +3,11 @@ import { config } from './config.js';
 import { db, lerJson, promoAtiva, aplicarPromo, camposPersonalizacao } from './db.js';
 import { HttpError, exigir, limpar } from './http.js';
 
-/** Valida os itens que vieram do navegador. O preço SEMPRE vem do banco. */
-export function carregarItens(itensCliente) {
+/**
+ * Valida os itens que vieram do navegador. O preço SEMPRE vem do banco.
+ * permitirEncomenda (só o PDV): item marcado `encomenda` não precisa ter estoque — vai ser produzido.
+ */
+export function carregarItens(itensCliente, { permitirEncomenda = false } = {}) {
   exigir(Array.isArray(itensCliente) && itensCliente.length > 0, 'Seu carrinho está vazio.');
   exigir(itensCliente.length <= 50, 'Carrinho com itens demais.');
   const totaisPorProduto = {};
@@ -43,11 +46,12 @@ export function carregarItens(itensCliente) {
       ? personalizacoes[0].valor
       : personalizacoes.map((c) => `${c.rotulo}: ${c.valor}`).join(' · ');
 
-    totaisPorProduto[produto.id] = (totaisPorProduto[produto.id] || 0) + quantidade;
-    if (produto.estoque !== null && produto.estoque < totaisPorProduto[produto.id]) {
+    const encomenda = permitirEncomenda && i.encomenda === true;
+    if (!encomenda) totaisPorProduto[produto.id] = (totaisPorProduto[produto.id] || 0) + quantidade;
+    if (!encomenda && produto.estoque !== null && produto.estoque < totaisPorProduto[produto.id]) {
       throw new HttpError(400, produto.estoque > 0 ? `Só temos ${produto.estoque} unidade(s) de ${produto.nome}.` : `${produto.nome} esgotou.`);
     }
-    return { produto, quantidade, cor, variacao, personalizacao, personalizacoes, preco_cents: preco };
+    return { produto, quantidade, cor, variacao, personalizacao, personalizacoes, preco_cents: preco, encomenda };
   });
   return itens;
 }
@@ -57,7 +61,7 @@ export function itensDoPedido(itens) {
   return itens.map((i) => ({
     produto_id: i.produto.id, nome: i.produto.nome, slug: i.produto.slug,
     cor: i.cor, variacao: i.variacao, personalizacao: i.personalizacao, personalizacoes: i.personalizacoes,
-    quantidade: i.quantidade, preco_cents: i.preco_cents,
+    quantidade: i.quantidade, preco_cents: i.preco_cents, ...(i.encomenda ? { encomenda: true } : {}),
     imagem: lerJson(i.produto.imagens)[0] ? `/uploads/${lerJson(i.produto.imagens)[0]}` : '',
   }));
 }

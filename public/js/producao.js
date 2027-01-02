@@ -641,7 +641,7 @@ window.Producao = (() => {
           <div class="suave" style="font-size:.85rem">${esc([i.modelo, i.local].filter(Boolean).join(' · '))}</div>
           ${agora.length && i.ativo ? ANIMACAO : ''}
           <div style="margin-top:.6rem">${agora.length ? agora.map(andamentoHtml).join('') : '<span class="suave">Nada imprimindo</span>'}</div>
-          <div class="suave" style="font-size:.8rem;margin-top:.5rem">Na fila: ${da(i.id, 'fila').length} · Prontas: ${da(i.id, 'pronto').length}</div></div>`;
+          <div class="suave" style="font-size:.8rem;margin-top:.5rem">Na fila: ${da(i.id, 'prioridade').length + da(i.id, 'fila').length}${da(i.id, 'prioridade').length ? ` (🔥 ${da(i.id, 'prioridade').length})` : ''} · Prontas: ${da(i.id, 'pronto').length}</div></div>`;
       }).join('')}</div>` : '<div class="caixa vazio"><p class="suave">Nenhuma impressora cadastrada. Elas também são criadas ao importar a planilha.</p></div>'}
       ${(() => {
         const soltas = dados.cartoes.filter((c) => c.coluna === 'imprimindo' && !c.impressora_id);

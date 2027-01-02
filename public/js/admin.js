@@ -306,16 +306,31 @@
 
   async function encomendas() {
     const c = $('#conteudo');
-    const { encomendas: lista, statusNomes } = await api('/api/admin/encomendas');
+    c.onclick = (e) => { if (e.target.closest('[data-a-entregar]')) location.href = '/vendas#entregar'; };
+    const [{ encomendas: lista, statusNomes }, aEntregar] = await Promise.all([api('/api/admin/encomendas'), api('/api/vendas/a-entregar')]);
     atualizarBadges();
+    const pecas = (p, campo) => p.itens.filter((i) => i.encomenda).reduce((n, i) => n + i[campo], 0);
     c.innerHTML = `<div class="cabecalho"><h1>Encomendas</h1><a class="btn contorno pequeno" href="/encomenda" target="_blank"><span>Formulário ↗</span></a></div>
+      <h3>✅ A entregar — vendas do balcão já pagas</h3>
+      ${aEntregar.length ? `<div class="tabela-wrap" style="margin-bottom:1.5rem"><table><thead><tr><th>Venda</th><th>Cliente</th><th>Peças encomendadas</th><th>Previsto</th><th>Status</th></tr></thead><tbody>
+        ${aEntregar.map((p) => `<tr data-a-entregar>
+          <td><strong>${esc(p.codigo)}</strong><div class="suave" style="font-size:.8rem">${data(p.criado_em)}${p.vendedor ? ` · ${esc(p.vendedor)}` : ''}</div></td>
+          <td>${esc(p.cliente_nome)}<div class="suave" style="font-size:.8rem">${esc(p.cliente_telefone)}</div></td>
+          <td>${p.itens.filter((i) => i.encomenda).map((i) => `${i.quantidade}× ${esc(i.nome)}`).join('<br>')}
+            <div class="suave" style="font-size:.8rem">✔ ${pecas(p, 'entregue')} entregue(s) · 🟢 ${pecas(p, 'para_retirar')} pronta(s) · ⏳ faltam ${pecas(p, 'faltam')}</div></td>
+          <td>${p.previsto ? p.previsto.split('-').reverse().join('/') : '—'}</td>
+          <td><span class="status-pedido st-${p.status}">${esc(p.status_nome)}</span></td></tr>`).join('')}
+      </tbody></table></div>
+      <p class="ajuda" style="margin-top:-1rem">Toque numa linha para registrar a entrega (pode ser parcial: 2 de 5).</p>`
+      : '<div class="caixa vazio" style="margin-bottom:1.5rem"><p class="suave">Nenhuma venda do balcão aguardando entrega.</p></div>'}
+      <h3>Pedidos de orçamento (site)</h3>
       ${lista.length ? `<div class="tabela-wrap"><table><thead><tr><th>Código</th><th>Cliente</th><th>Pedido</th><th>Qtd</th><th>Valor</th><th>Status</th></tr></thead><tbody>
         ${lista.map((e) => `<tr data-id="${e.id}"><td><strong>${esc(e.codigo)}</strong><div class="suave" style="font-size:.8rem">${data(e.criado_em)}</div></td>
           <td>${esc(e.nome)}</td><td style="max-width:320px">${esc(e.descricao.slice(0, 90))}${e.descricao.length > 90 ? '…' : ''}${e.arquivos.length ? ` <span class="suave">· 📎${e.arquivos.length}</span>` : ''}</td>
           <td>${e.quantidade}</td><td>${e.valor_cents !== null ? brl(e.valor_cents) : '—'}</td>
           <td><span class="status-pedido st-${e.status}">${esc(e.status_nome)}</span></td></tr>`).join('')}
       </tbody></table></div>` : '<div class="caixa vazio"><p class="suave">Nenhuma encomenda ainda. Divulgue o link <strong>/encomenda</strong>!</p></div>'}`;
-    c.querySelectorAll('tbody tr').forEach((tr) => tr.onclick = () => abrirEncomenda(lista.find((x) => x.id == tr.dataset.id), statusNomes));
+    c.querySelectorAll('tbody tr[data-id]').forEach((tr) => tr.onclick = () => abrirEncomenda(lista.find((x) => x.id == tr.dataset.id), statusNomes));
   }
 
   function abrirEncomenda(e, statusNomes) {

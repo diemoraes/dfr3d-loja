@@ -1,9 +1,11 @@
 // Produção: quadro estilo Trello (um cartão por peça), insumos e impressoras — painel → Produção
-import { db, lerJson, dataHoraLocal, hojeSP, STATUS_REVENDA } from '../db.js';
+import { db, lerJson, dataHoraLocal, hojeSP, atualizarStatusPedido, STATUS_REVENDA } from '../db.js';
 import { sendJson, readJson, HttpError, limpar, exigir, reais } from '../http.js';
 import { exigirAdmin } from '../auth.js';
+import { eventos } from '../eventos.js';
 
-export const COLUNAS_PRODUCAO = { ideias: 'Ideias', fila: 'A imprimir', imprimindo: 'Imprimindo', acabamento: 'Acabamento', pronto: 'Pronto' };
+// "prioridade": peças já vendidas (encomenda do PDV, pedido pago, revenda, venda do Mercado Livre sem estoque) — imprimir primeiro
+export const COLUNAS_PRODUCAO = { ideias: 'Ideias', prioridade: '🔥 Prioridade (vendido)', fila: 'A imprimir', imprimindo: 'Imprimindo', acabamento: 'Acabamento', pronto: 'Pronto' };
 export const TIPOS_INSUMO = { filamento: 'Filamento', argola: 'Argola', nfc: 'Tag NFC', saco: 'Saco / sacola', embalagem: 'Embalagem', cartao: 'Cartão / impresso', outro: 'Outro' };
 export const NA_VENDA = { 0: 'Não aparece na venda', 1: 'Escolher na venda', 2: 'Vai em toda venda' };
 export const UNIDADES = { g: 'gramas', un: 'unidades', m: 'metros' };
@@ -109,15 +111,59 @@ function dadosCartao(b, atual = {}) {
     cor: filamentos.some((f) => f.cor) ? filamentos.map((f) => f.cor).filter(Boolean).join(' e ').slice(0, 120) : limpar(b.cor ?? atual.cor, 120),
     observacoes: limpar(b.observacoes ?? atual.observacoes, 3000),
     pedido_codigo: limpar(b.pedido_codigo ?? atual.pedido_codigo, 40).toUpperCase(),
+    pedido_item: atual.pedido_item ?? null, // ligação com o item do pedido (definida ao enviar para a produção)
     repasse_cents: b.repasse === undefined ? atual.repasse_cents ?? null : centavosOuNulo(b.repasse, 'Valor de repasse'),
     revenda_cents: b.revenda === undefined ? atual.revenda_cents ?? null : centavosOuNulo(b.revenda, 'Valor de revenda'),
   };
 }
 
 const CAMPOS_CARTAO = ['titulo', 'coluna', 'categoria', 'link', 'quantidade', 'cor', 'impressora_id', 'observacoes', 'repasse_cents', 'revenda_cents',
-  'pedido_codigo', 'insumos', 'filamentos', 'ams', 'tempo_min'];
+  'pedido_codigo', 'pedido_item', 'insumos', 'filamentos', 'ams', 'tempo_min'];
 const PADRAO_CARTAO = { link: '', cor: '', impressora_id: null, observacoes: '', repasse_cents: null, revenda_cents: null, pedido_codigo: '',
-  insumos: '[]', filamentos: '[]', ams: 0, tempo_min: null, categoria: '', quantidade: 1 };
+  insumos: '[]', filamentos: '[]', ams: 0, tempo_min: null, categoria: '', quantidade: 1, pedido_item: null };
+
+/**
+ * Um cartão na fila de PRIORIDADE por item já vendido (pedido da loja/PDV, encomenda de revenda, Mercado Livre). Chamar dentro de transação.
+ * origem: texto da categoria, ex.: "Pedido — Ana" ou "Revenda — Kelly".
+ */
+export function enviarParaProducao(codigo, origem, itens) {
+  for (const i of itens) novoCartao({
+    pedido_item: Number.isInteger(i.indice) ? i.indice : null,
+    titulo: `${i.nome}${i.variacao ? ` (${i.variacao})` : ''}`.slice(0, 255), coluna: 'prioridade', quantidade: i.quantidade, cor: i.cor || '',
+    categoria: origem.slice(0, 120), pedido_codigo: codigo,
+    observacoes: [i.personalizacao && `Personalização: ${i.personalizacao}`].filter(Boolean).join('\n'),
+  });
+}
+
+/**
+ * Todas as peças de um pedido "Em produção" chegaram em Pronto: o pedido vira "Pronto para retirada"
+ * (o cliente recebe o aviso por e-mail, se tiver). Chamar DEPOIS da transação do quadro.
+ */
+function conferirPedidosProntos(codigos) {
+  for (const codigo of new Set(codigos.filter(Boolean))) {
+    const faltam = db.prepare("SELECT COUNT(*) n FROM producao_cartoes WHERE pedido_codigo = ? AND coluna != 'pronto'").get(codigo).n;
+    const pedido = db.prepare("SELECT * FROM pedidos WHERE codigo = ? AND status = 'em_producao'").get(codigo);
+    if (!faltam && pedido) atualizarStatusPedido(pedido, 'pronto_retirada', 'Peças prontas na produção');
+  }
+}
+
+// Venda no Mercado Livre sem peça pronta: entra na fila de prioridade (cada venda do ML só uma vez)
+eventos.on('ml:producao', ({ pedidoMl, itens }) => {
+  const codigo = `ML-${pedidoMl}`.slice(0, 40);
+  if (db.prepare('SELECT 1 FROM producao_cartoes WHERE pedido_codigo = ?').get(codigo)) return;
+  transacao(() => enviarParaProducao(codigo, 'Mercado Livre', itens));
+  console.log(`Mercado Livre: venda ${pedidoMl} sem estoque → ${itens.length} peça(s) na fila de prioridade.`);
+});
+
+// Pedido cancelado: avisa nos cartões que ainda não ficaram prontos (não apaga nada)
+eventos.on('pedido:status', ({ pedido }) => {
+  if (pedido.status !== 'cancelado') return;
+  for (const c of db.prepare("SELECT id, observacoes FROM producao_cartoes WHERE pedido_codigo = ? AND coluna != 'pronto'").all(pedido.codigo)) {
+    if (!String(c.observacoes).startsWith('⚠️ PEDIDO CANCELADO')) {
+      db.prepare('UPDATE producao_cartoes SET observacoes = ? WHERE id = ?').run(`⚠️ PEDIDO CANCELADO\n${c.observacoes || ''}`.slice(0, 3000), c.id);
+    }
+  }
+});
 
 /** historico: peça que já estava feita antes do sistema (importação) — não entra no relatório de produção. */
 function novoCartao(dados, { historico = false } = {}) {
@@ -368,6 +414,7 @@ export function rotasProducao(r) {
         .run(...CAMPOS_CARTAO.map((c) => d[c]), atual.id);
       acertarCartao(atual, buscar('producao_cartoes', atual.id, 'Cartão'));
     });
+    if (d.coluna === 'pronto') conferirPedidosProntos([d.pedido_codigo]);
     sendJson(res, 200, cartaoSaida(buscar('producao_cartoes', atual.id, 'Cartão')));
   });
 
@@ -387,14 +434,17 @@ export function rotasProducao(r) {
     const { coluna, ids } = await readJson(req);
     exigir(COLUNAS_PRODUCAO[coluna], 'Coluna inválida.');
     exigir(Array.isArray(ids) && ids.length <= 2000, 'Lista de cartões inválida.');
+    const pedidos = [];
     transacao(() => ids.forEach((id, posicao) => {
       const c = buscar('producao_cartoes', id, 'Cartão');
       if (c.coluna !== coluna) {
         db.prepare("UPDATE producao_cartoes SET coluna = ?, atualizado_em = datetime('now','localtime') WHERE id = ?").run(coluna, c.id);
         acertarCartao(c, { ...c, coluna });
+        pedidos.push(c.pedido_codigo);
       }
       db.prepare('UPDATE producao_cartoes SET posicao = ? WHERE id = ?').run(posicao, c.id);
     }));
+    if (coluna === 'pronto') conferirPedidosProntos(pedidos);
     sendJson(res, 200, { ok: true });
   });
 
@@ -406,12 +456,8 @@ export function rotasProducao(r) {
       || db.prepare('SELECT r.codigo, u.nome AS quem, r.itens, r.status FROM revenda_pedidos r JOIN usuarios u ON u.id = r.usuario_id WHERE r.codigo = ?').get(codigo);
     if (!pedido) throw new HttpError(404, 'Pedido não encontrado.');
     exigir(!db.prepare('SELECT 1 FROM producao_cartoes WHERE pedido_codigo = ?').get(codigo), `O pedido ${codigo} já está no quadro de produção.`);
-    const itens = lerJson(pedido.itens);
-    transacao(() => itens.forEach((i) => novoCartao({
-      titulo: `${i.nome}${i.variacao ? ` (${i.variacao})` : ''}`.slice(0, 255), coluna: 'fila', quantidade: i.quantidade, cor: i.cor || '',
-      categoria: (pedido.status ? `Revenda — ${pedido.quem}` : `Pedido — ${pedido.quem}`).slice(0, 120),
-      observacoes: [i.personalizacao && `Personalização: ${i.personalizacao}`].filter(Boolean).join('\n'), pedido_codigo: codigo,
-    })));
+    const itens = lerJson(pedido.itens).map((i, indice) => ({ ...i, indice }));
+    transacao(() => enviarParaProducao(codigo, pedido.status ? `Revenda — ${pedido.quem}` : `Pedido — ${pedido.quem}`, itens));
     sendJson(res, 201, { criados: itens.length, status_revenda: pedido.status ? STATUS_REVENDA[pedido.status] : undefined });
   });
 
