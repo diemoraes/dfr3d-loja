@@ -251,12 +251,43 @@ export const TABELAS_MYSQL = [
     filamentos TEXT,
     ams TINYINT DEFAULT 0,
     tempo_min INT NULL,
+    concluido_em DATETIME NULL,
+    custo_cents INT NULL,
+    imprimindo_desde DATETIME NULL,
     criado_em ${AGORA},
     atualizado_em ${AGORA},
     INDEX idx_producao_coluna (coluna, posicao),
     CONSTRAINT fk_cartao_impressora FOREIGN KEY (impressora_id) REFERENCES impressoras(id) ON DELETE SET NULL
   ) ${OPCOES}`,
+
+  `CREATE TABLE IF NOT EXISTS insumo_compras (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    insumo_id INT NOT NULL,
+    quantidade INT NOT NULL,
+    valor_cents INT NOT NULL,
+    fornecedor ${V(120)},
+    criado_em ${AGORA},
+    INDEX idx_compras_insumo (insumo_id),
+    CONSTRAINT fk_compra_insumo FOREIGN KEY (insumo_id) REFERENCES insumos(id) ON DELETE CASCADE
+  ) ${OPCOES}`,
+
+  `CREATE TABLE IF NOT EXISTS producao_perdas (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    cartao_id INT NULL,
+    titulo VARCHAR(255) NOT NULL,
+    impressora_id INT NULL,
+    pecas INT NOT NULL DEFAULT 1,
+    percentual INT NOT NULL DEFAULT 100,
+    gramas INT NOT NULL DEFAULT 0,
+    custo_cents INT NOT NULL DEFAULT 0,
+    motivo ${V(200)},
+    consumo TEXT,
+    criado_em ${AGORA},
+    INDEX idx_perdas_cartao (cartao_id),
+    CONSTRAINT fk_perda_cartao FOREIGN KEY (cartao_id) REFERENCES producao_cartoes(id) ON DELETE SET NULL,
+    CONSTRAINT fk_perda_impressora FOREIGN KEY (impressora_id) REFERENCES impressoras(id) ON DELETE SET NULL
+  ) ${OPCOES}`,
 ];
 
 /** Ordem para copiar dados (pais antes dos filhos). */
-export const ORDEM_TABELAS = ['produtos', 'clientes', 'pedidos', 'historico', 'encomendas', 'cupons', 'avaliacoes', 'posts', 'perguntas', 'ajustes', 'usuarios', 'revenda_pedidos', 'impressoras', 'insumos', 'producao_cartoes'];
+export const ORDEM_TABELAS = ['produtos', 'clientes', 'pedidos', 'historico', 'encomendas', 'cupons', 'avaliacoes', 'posts', 'perguntas', 'ajustes', 'usuarios', 'revenda_pedidos', 'impressoras', 'insumos', 'producao_cartoes', 'insumo_compras', 'producao_perdas'];

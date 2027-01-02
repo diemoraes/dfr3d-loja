@@ -283,6 +283,33 @@ CREATE TABLE IF NOT EXISTS producao_cartoes (
 );
 CREATE INDEX IF NOT EXISTS idx_producao_coluna ON producao_cartoes(coluna, posicao);
 
+-- Compras de insumos (o estoque sobe e o custo vira o custo médio)
+CREATE TABLE IF NOT EXISTS insumo_compras (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  insumo_id   INTEGER NOT NULL REFERENCES insumos(id) ON DELETE CASCADE,
+  quantidade  INTEGER NOT NULL,                  -- na unidade do insumo (g, un, m)
+  valor_cents INTEGER NOT NULL,                  -- quanto foi pago no total
+  fornecedor  TEXT DEFAULT '',
+  criado_em   TEXT DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_compras_insumo ON insumo_compras(insumo_id);
+
+-- Perdas na produção (impressão que falhou): o material gasto sai do estoque
+CREATE TABLE IF NOT EXISTS producao_perdas (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  cartao_id     INTEGER REFERENCES producao_cartoes(id) ON DELETE SET NULL,
+  titulo        TEXT NOT NULL,                   -- nome da peça (fica mesmo se o cartão for apagado)
+  impressora_id INTEGER REFERENCES impressoras(id) ON DELETE SET NULL,
+  pecas         INTEGER NOT NULL DEFAULT 1,
+  percentual    INTEGER NOT NULL DEFAULT 100,    -- quanto chegou a imprimir
+  gramas        INTEGER NOT NULL DEFAULT 0,
+  custo_cents   INTEGER NOT NULL DEFAULT 0,
+  motivo        TEXT DEFAULT '',
+  consumo       TEXT DEFAULT '[]',               -- [{insumo_id, quantidade}] que saiu do estoque
+  criado_em     TEXT DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_perdas_cartao ON producao_perdas(cartao_id);
+
 CREATE INDEX IF NOT EXISTS idx_pedidos_status ON pedidos(status);
 CREATE INDEX IF NOT EXISTS idx_produtos_ativo ON produtos(ativo);
 CREATE INDEX IF NOT EXISTS idx_avaliacoes_produto ON avaliacoes(produto_id, aprovada);
@@ -320,6 +347,9 @@ adicionarColuna('producao_cartoes', 'filamentos', "TEXT DEFAULT '[]'");
 adicionarColuna('producao_cartoes', 'ams', 'INTEGER DEFAULT 0');
 adicionarColuna('producao_cartoes', 'tempo_min', 'INTEGER');
 adicionarColuna('insumos', 'custo_cents', 'INTEGER');
+adicionarColuna('producao_cartoes', 'concluido_em', 'TEXT');            // quando chegou em Pronto
+adicionarColuna('producao_cartoes', 'custo_cents', 'INTEGER');          // custo do material ao concluir
+adicionarColuna('producao_cartoes', 'imprimindo_desde', 'TEXT');        // quando entrou em Imprimindo (tempo que falta)
 if (!ehMysql) db.exec('CREATE INDEX IF NOT EXISTS idx_pedidos_cliente ON pedidos(cliente_id); CREATE INDEX IF NOT EXISTS idx_pedidos_email ON pedidos(cliente_email);');
 
 // ml_item_id era VARCHAR(40) (1 código MLB); agora guarda vários, separados por vírgula, quando
@@ -345,6 +375,9 @@ if (ehMysql) {
   adicionarColunaMysql('producao_cartoes', 'ams', 'TINYINT DEFAULT 0');
   adicionarColunaMysql('producao_cartoes', 'tempo_min', 'INT NULL');
   adicionarColunaMysql('insumos', 'custo_cents', 'INT NULL');
+  adicionarColunaMysql('producao_cartoes', 'concluido_em', 'DATETIME NULL');
+  adicionarColunaMysql('producao_cartoes', 'custo_cents', 'INT NULL');
+  adicionarColunaMysql('producao_cartoes', 'imprimindo_desde', 'DATETIME NULL');
 }
 
 // ---------- Primeira vez no MySQL: copia os dados do SQLite antigo (se existir) ----------

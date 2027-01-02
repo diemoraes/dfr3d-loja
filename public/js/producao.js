@@ -4,6 +4,7 @@ window.Producao = (() => {
   let ctx, dados, sub = 'quadro';
   const filtro = { busca: '', impressora: '', categoria: '' };
   const semAcento = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const centavos = (v) => { const t = String(v ?? '').replace(/R\$/i, '').trim(); const n = Math.round(parseFloat(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t) * 100); return Number.isFinite(n) ? n : NaN; };
   const reaisTexto = (c) => (c === null || c === undefined ? '' : (c / 100).toFixed(2).replace('.', ','));
 
   async function abrir(c) {
@@ -11,11 +12,11 @@ window.Producao = (() => {
     dados = await ctx.api('/api/admin/producao');
     const { esc } = ctx;
     ctx.conteudo.innerHTML = `<div class="cabecalho"><h1>Produção</h1>
-        <nav class="abas-prod">${[['quadro', '🗂️ Quadro'], ['insumos', '🧵 Insumos'], ['impressoras', '🖨️ Impressoras']]
+        <nav class="abas-prod">${[['quadro', '🗂️ Quadro'], ['insumos', '🧵 Insumos'], ['impressoras', '🖨️ Impressoras'], ['relatorio', '📊 Vendas × produção']]
           .map(([k, v]) => `<button type="button" class="btn pequeno ${k === sub ? '' : 'contorno'}" data-sub="${k}"><span>${v}</span></button>`).join('')}</nav></div>
       <div id="sub-prod"></div>`;
     ctx.conteudo.querySelector('.abas-prod').onclick = (e) => { const b = e.target.closest('[data-sub]'); if (b) { sub = b.dataset.sub; abrir(ctx); } };
-    ({ quadro, insumos, impressoras }[sub])(ctx.conteudo.querySelector('#sub-prod'), esc);
+    ({ quadro, insumos, impressoras, relatorio }[sub])(ctx.conteudo.querySelector('#sub-prod'), esc);
   }
   const recarregar = () => abrir(ctx).catch((e) => ctx.toast(e.message));
   const nomeImpressora = (id) => dados.impressoras.find((i) => i.id === id)?.nome || '';
@@ -38,7 +39,7 @@ window.Producao = (() => {
       <div class="etiquetas-prod">
         ${c.quantidade > 1 ? `<span>${c.quantidade}×</span>` : ''}${c.cor ? `<span>🎨 ${esc(c.cor)}</span>` : ''}${c.ams ? '<span>AMS</span>' : ''}
         ${c.tempo_min ? `<span>⏱ ${tempoTexto(c.tempo_min * c.quantidade)}</span>` : ''}${c.filamentos.some((f) => f.gramas) ? `<span>⚖ ${c.filamentos.reduce((s, f) => s + (f.gramas || 0), 0) * c.quantidade} g</span>` : ''}
-        ${imp ? `<span class="imp">🖨️ ${esc(imp)}</span>` : ''}${c.pedido_codigo ? `<span class="ped">🧾 ${esc(c.pedido_codigo)}</span>` : ''}
+        ${imp ? `<span class="imp">🖨️ ${esc(imp)}</span>` : ''}${c.pedido_codigo ? `<span class="ped">🧾 ${esc(c.pedido_codigo)}</span>` : ''}${dados.perdas[c.id] ? `<span class="ped">⚠ ${dados.perdas[c.id]} perdida(s)</span>` : ''}
         ${c.categoria ? `<span class="suave">${esc(c.categoria)}</span>` : ''}</div></article>`;
   }
 
@@ -103,6 +104,8 @@ window.Producao = (() => {
       });
     });
   }
+
+  const MOTIVOS = ['Descolou da mesa', 'Spaghetti / falha no meio', 'Entupiu o bico', 'Acabou o filamento', 'Erro de fatiamento', 'Queda de energia', 'Quebrou no acabamento', 'Defeito visual'];
 
   function escolherImpressora(c) {
     if (!c) return;
@@ -204,6 +207,18 @@ window.Producao = (() => {
           <div class="campo"><label for="c-ped">Pedido</label><input id="c-ped" value="${esc(c.pedido_codigo)}" placeholder="DFR-… / REV-…"></div>
         </div>
         <div class="campo"><label for="c-obs">Observações</label><textarea id="c-obs" style="min-height:70px">${esc(c.observacoes)}</textarea></div>
+        ${novo ? '' : `<div class="caixa" style="padding:1rem;margin-bottom:1rem" id="perdas-cartao">
+          <strong>⚠️ Perdas</strong> <span class="suave" style="font-size:.85rem">(impressão que falhou: o filamento gasto sai do estoque)</span>
+          <datalist id="motivos-prod">${[...new Set([...MOTIVOS, ...dados.motivos])].map((m) => `<option value="${esc(m)}">`).join('')}</datalist>
+          <div class="linha-campos" style="--cols:4;align-items:end;margin-top:.6rem">
+            <div class="campo" style="margin:0"><label for="pd-pecas" class="suave">Peças perdidas</label><input id="pd-pecas" type="number" min="1" value="1"></div>
+            <div class="campo" style="margin:0"><label for="pd-pct" class="suave">Chegou a imprimir (%)</label><input id="pd-pct" type="number" min="1" max="100" value="100"></div>
+            <div class="campo" style="margin:0"><label for="pd-motivo" class="suave">Motivo</label><input id="pd-motivo" list="motivos-prod" placeholder="Ex.: descolou da mesa"></div>
+            <div class="campo" style="margin:0"><label for="pd-imp" class="suave">Impressora</label><select id="pd-imp"><option value="">—</option>${dados.impressoras.map((i) => `<option value="${i.id}" ${i.id === c.impressora_id ? 'selected' : ''}>${esc(i.nome)}</option>`).join('')}</select></div>
+          </div>
+          <button type="button" class="btn pequeno contorno" id="pd-registrar" style="margin-top:.6rem"><span>Registrar perda</span></button>
+          <div id="perdas-lista" style="margin-top:.6rem"></div>
+        </div>`}
         <label>Outros insumos <span class="suave">(argolas, sacos… total para a quantidade; sai do estoque em Pronto)</span></label>
         <div id="insumos-cartao">${c.insumos.map((i) => linhaInsumo(i, esc)).join('')}</div>
         ${dados.insumos.length ? '<button type="button" class="link-btn" id="add-ins">+ adicionar insumo</button>' : '<p class="ajuda">Cadastre os insumos na aba 🧵 Insumos para controlar o gasto.</p>'}
@@ -278,6 +293,29 @@ window.Producao = (() => {
       resumir();
     });
 
+    // Perdas do cartão
+    const carregarPerdas = async () => {
+      const lista = await ctx.api(`/api/admin/producao/cartoes/${c.id}/perdas`);
+      $('#perdas-lista').innerHTML = lista.length ? lista.map((p) => `<div style="font-size:.88rem;display:flex;gap:.5rem;justify-content:space-between;border-top:1px solid var(--linha);padding:.35rem 0">
+          <span>${ctx.data(p.criado_em)} · <b>${p.pecas} peça(s)</b>${p.percentual < 100 ? ` a ${p.percentual}%` : ''} · ${p.gramas} g · ${ctx.brl(p.custo_cents)}${p.motivo ? ` · ${esc(p.motivo)}` : ''}${p.impressora ? ` · 🖨️ ${esc(p.impressora)}` : ''}</span>
+          <button type="button" class="link-btn" data-rm-perda="${p.id}" title="Lançada por engano: apaga e devolve o filamento">desfazer</button></div>`).join('') : '<span class="suave" style="font-size:.85rem">Nenhuma perda registrada.</span>';
+    };
+    if (!novo) {
+      carregarPerdas().catch((e) => ctx.toast(e.message));
+      $('#pd-registrar').onclick = async () => {
+        try {
+          const r = await ctx.api(`/api/admin/producao/cartoes/${c.id}/perdas`, { method: 'POST',
+            body: { pecas: $('#pd-pecas').value, percentual: $('#pd-pct').value, motivo: $('#pd-motivo').value, impressora_id: $('#pd-imp').value || null } });
+          ctx.toast(`Perda registrada (${r.gramas} g de filamento).`); $('#pd-motivo').value = '';
+          carregarPerdas(); dados.perdas[c.id] = (dados.perdas[c.id] || 0) + Number($('#pd-pecas').value);
+        } catch (err) { ctx.toast(err.message); }
+      };
+      $('#perdas-lista').onclick = async (e) => {
+        const b = e.target.closest('[data-rm-perda]'); if (!b || !confirm('Desfazer esta perda? O filamento volta para o estoque.')) return;
+        try { await ctx.api('/api/admin/producao/perdas/' + b.dataset.rmPerda, { method: 'DELETE' }); carregarPerdas(); } catch (err) { ctx.toast(err.message); }
+      };
+    }
+
     $('#add-ins')?.addEventListener('click', () => $('#insumos-cartao').insertAdjacentHTML('beforeend', linhaInsumo({}, esc)));
     $('#insumos-cartao').onclick = (e) => { const b = e.target.closest('[data-rm-ins]'); if (b) b.closest('.insumo-cartao').remove(); };
     $('#form-cartao').onsubmit = async (e) => {
@@ -339,37 +377,80 @@ window.Producao = (() => {
   }
 
   function editarInsumo(i) {
-    const { esc } = ctx;
+    const { esc, brl } = ctx;
     const novo = !i.id;
-    i = { nome: '', tipo: 'filamento', cor: '', unidade: 'g', estoque: 0, estoque_minimo: 0, observacoes: '', ativo: 1, ...i };
+    i = { nome: '', tipo: 'filamento', cor: '', unidade: 'g', estoque: 0, estoque_minimo: 0, observacoes: '', ativo: 1, custo_cents: null, ...i };
+    const unicos = (l) => [...new Set(l.map((x) => String(x || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    const opcoes = (l) => unicos(l).map((x) => `<option value="${esc(x)}">`).join('');
+    // Quantidade da compra: filamento em kg (guardado em gramas); os outros na própria unidade
+    const unCompra = (u) => ({ g: 'kg', un: 'unidades', m: 'metros' }[u]);
     ctx.abrirGaveta(`<span class="etiqueta">${novo ? 'Novo insumo' : 'Insumo'}</span><h2>${esc(i.nome || 'Novo insumo')}</h2>
-      <form id="form-insumo">
-        <div class="campo"><label for="i-nome">Nome</label><input id="i-nome" value="${esc(i.nome)}" placeholder="Ex.: PLA Voolt3D 1kg, Argola 25mm, Saco 10x15" required></div>
+      <form id="form-insumo" autocomplete="off">
+        <datalist id="ins-nomes">${opcoes(dados.insumos.map((x) => x.nome))}</datalist>
+        <datalist id="ins-cores">${opcoes([...dados.insumos.map((x) => x.cor), ...sugestoes().cores])}</datalist>
+        <datalist id="ins-obs">${opcoes(dados.insumos.map((x) => x.observacoes))}</datalist>
+        <datalist id="ins-forn">${opcoes(dados.fornecedores)}</datalist>
+        <div class="campo"><label for="i-nome">Nome</label><input id="i-nome" value="${esc(i.nome)}" list="ins-nomes" placeholder="Ex.: PLA Voolt3D, Argola 25mm, Saco 10x15" required></div>
         <div class="linha-campos" style="--cols:3">
           <div class="campo"><label for="i-tipo">Tipo</label><select id="i-tipo">${Object.entries(dados.tipos).map(([k, v]) => `<option value="${k}" ${k === i.tipo ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
-          <div class="campo"><label for="i-cor">Cor</label><input id="i-cor" value="${esc(i.cor)}"></div>
+          <div class="campo"><label for="i-cor">Cor</label><input id="i-cor" value="${esc(i.cor)}" list="ins-cores"></div>
           <div class="campo"><label for="i-uni">Unidade</label><select id="i-uni">${Object.entries(dados.unidades).map(([k, v]) => `<option value="${k}" ${k === i.unidade ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
         </div>
+        <div class="caixa" style="padding:1rem;margin-bottom:1rem">
+          <strong>🛒 Registrar compra</strong> <span class="suave" style="font-size:.85rem">(soma ao estoque e atualiza o custo médio)</span>
+          <div class="linha-campos" style="--cols:3;margin-top:.6rem">
+            <div class="campo"><label for="cp-qtd">Quantidade comprada (<span id="cp-un">${unCompra(i.unidade)}</span>)</label><input id="cp-qtd" inputmode="decimal" placeholder="${i.unidade === 'g' ? 'Ex.: 3 (3 rolos de 1 kg)' : 'Ex.: 100'}"></div>
+            <div class="campo"><label for="cp-valor">Valor pago no total (R$)</label><input id="cp-valor" inputmode="decimal" placeholder="Ex.: 359,70"></div>
+            <div class="campo"><label for="cp-forn">Fornecedor <span class="suave">(opcional)</span></label><input id="cp-forn" list="ins-forn"></div>
+          </div>
+          <div class="ajuda" id="cp-resumo"></div>
+          <div id="compras-lista"></div>
+        </div>
         <div class="linha-campos" style="--cols:3">
-          <div class="campo"><label for="i-est">Estoque atual</label><input id="i-est" type="number" value="${i.estoque}"></div>
-          <div class="campo"><label for="i-ent">Entrada (+)</label><input id="i-ent" type="number" min="0" placeholder="Ex.: 1000"></div>
+          <div class="campo"><label for="i-est">Estoque atual (${esc(i.unidade)})</label><input id="i-est" type="number" value="${i.estoque}"><div class="ajuda">Use para acertar o estoque (ex.: depois de contar).</div></div>
+          <div class="campo"><label for="i-custo">Custo (R$) <span class="suave" id="i-custo-un">${porUnidade(i.unidade)}</span></label><input id="i-custo" inputmode="decimal" value="${reaisTexto(i.custo_cents)}" placeholder="calculado pelas compras"></div>
           <div class="campo"><label for="i-min">Avisar abaixo de</label><input id="i-min" type="number" min="0" value="${i.estoque_minimo}"></div>
         </div>
-        <div class="campo"><label for="i-custo">Custo (R$) <span class="suave" id="i-custo-un">${porUnidade(i.unidade)}</span></label><input id="i-custo" inputmode="decimal" value="${reaisTexto(i.custo_cents)}" placeholder="Ex.: 120,00"></div>
-        <div class="campo"><label for="i-obs">Observações</label><input id="i-obs" value="${esc(i.observacoes)}" placeholder="Marca, fornecedor, material…"></div>
+        <div class="campo"><label for="i-obs">Marca / observações</label><input id="i-obs" value="${esc(i.observacoes)}" list="ins-obs" placeholder="Marca, material…"></div>
         <label class="toggle"><input type="checkbox" id="i-ativo" ${i.ativo ? 'checked' : ''}> Em uso</label>
         <div class="acoes-gaveta"><button class="btn"><span>${novo ? 'Criar' : 'Salvar'}</span></button>
           ${novo ? '' : '<button type="button" class="link-btn" id="excluir-insumo" style="margin-left:auto">Excluir</button>'}</div>
       </form>`);
     const $ = (s) => document.querySelector(s);
-    $('#i-uni').onchange = (e) => { $('#i-custo-un').textContent = porUnidade(e.target.value); };
-    $('#i-tipo').onchange = (e) => { if (e.target.value === 'filamento') { $('#i-uni').value = 'g'; $('#i-custo-un').textContent = porUnidade('g'); } };
+    const numero = (v) => Number(String(v || '').replace(',', '.'));
+    const qtdBase = () => { const q = numero($('#cp-qtd').value); return $('#i-uni').value === 'g' ? Math.round(q * 1000) : Math.round(q); };
+    const resumoCompra = () => {
+      const q = numero($('#cp-qtd').value), v = centavos($('#cp-valor').value);
+      $('#cp-resumo').textContent = q > 0 && v >= 0 ? `≈ ${brl(Math.round(v / q))} ${porUnidade($('#i-uni').value)} nesta compra` : '';
+    };
+    $('#cp-qtd').oninput = resumoCompra; $('#cp-valor').oninput = resumoCompra;
+    const trocarUnidade = () => { const u = $('#i-uni').value; $('#i-custo-un').textContent = porUnidade(u); $('#cp-un').textContent = unCompra(u); resumoCompra(); };
+    $('#i-uni').onchange = trocarUnidade;
+    $('#i-tipo').onchange = (e) => { if (e.target.value === 'filamento') { $('#i-uni').value = 'g'; trocarUnidade(); } };
+    // Nome já usado: sugere tipo/unidade/marca do insumo parecido
+    $('#i-nome').addEventListener('change', () => {
+      const igual = dados.insumos.find((x) => x.id !== i.id && x.nome.toLowerCase() === $('#i-nome').value.trim().toLowerCase());
+      if (!igual || !novo) return;
+      $('#i-tipo').value = igual.tipo; $('#i-uni').value = igual.unidade; if (!$('#i-obs').value) $('#i-obs').value = igual.observacoes || '';
+      if (!$('#i-min').value || $('#i-min').value === '0') $('#i-min').value = igual.estoque_minimo; trocarUnidade();
+    });
+    if (!novo) ctx.api(`/api/admin/producao/insumos/${i.id}/compras`).then((lista) => {
+      if (!lista.length) return;
+      const qtdTexto = (c) => (i.unidade === 'g' ? `${(c.quantidade / 1000).toLocaleString('pt-BR')} kg` : `${c.quantidade} ${i.unidade}`);
+      $('#compras-lista').innerHTML = `<div class="suave" style="font-size:.85rem;margin-top:.6rem">Últimas compras</div>${lista.map((c) => `<div style="font-size:.88rem">${ctx.data(c.criado_em)} · ${qtdTexto(c)} · <strong>${brl(c.valor_cents)}</strong>${c.fornecedor ? ` · ${esc(c.fornecedor)}` : ''}</div>`).join('')}`;
+    }).catch(() => {});
     $('#form-insumo').onsubmit = async (e) => {
       e.preventDefault();
+      const temCompra = $('#cp-qtd').value.trim() || $('#cp-valor').value.trim();
+      if (temCompra && (!(qtdBase() > 0) || !Number.isFinite(centavos($('#cp-valor').value)))) return ctx.toast('Na compra, informe a quantidade e o valor pago.');
       const corpo = { custo: $('#i-custo').value, nome: $('#i-nome').value, tipo: $('#i-tipo').value, cor: $('#i-cor').value, unidade: $('#i-uni').value,
-        estoque: Number($('#i-est').value || 0) + Number($('#i-ent').value || 0), estoque_minimo: $('#i-min').value, observacoes: $('#i-obs').value, ativo: $('#i-ativo').checked };
-      try { await ctx.api(novo ? '/api/admin/producao/insumos' : '/api/admin/producao/insumos/' + i.id, { method: novo ? 'POST' : 'PUT', body: corpo }); ctx.fecharGaveta(); recarregar(); }
-      catch (err) { ctx.toast(err.message); }
+        estoque: Number($('#i-est').value || 0), estoque_minimo: $('#i-min').value, observacoes: $('#i-obs').value, ativo: $('#i-ativo').checked };
+      try {
+        const r = await ctx.api(novo ? '/api/admin/producao/insumos' : '/api/admin/producao/insumos/' + i.id, { method: novo ? 'POST' : 'PUT', body: corpo });
+        if (temCompra) await ctx.api(`/api/admin/producao/insumos/${novo ? r.id : i.id}/compras`, { method: 'POST',
+          body: { quantidade: qtdBase(), valor: $('#cp-valor').value, fornecedor: $('#cp-forn').value } });
+        ctx.toast(temCompra ? 'Compra registrada.' : 'Insumo salvo.'); ctx.fecharGaveta(); recarregar();
+      } catch (err) { ctx.toast(err.message); }
     };
     $('#excluir-insumo')?.addEventListener('click', async () => {
       if (!confirm(`Excluir "${i.nome}"?`)) return;
@@ -377,18 +458,103 @@ window.Producao = (() => {
     });
   }
 
+  // ---------- Relatório vendas × produção ----------
+  let periodo = null;
+  async function relatorio(el, esc) {
+    const { brl } = ctx;
+    const hoje = dados.agora.slice(0, 10);
+    periodo ||= { de: `${hoje.slice(0, 8)}01`, ate: hoje };
+    el.innerHTML = '<p class="carregando">Montando o relatório…</p>';
+    const r = await ctx.api(`/api/admin/producao/relatorio?de=${periodo.de}&ate=${periodo.ate}`);
+    const kg = (g) => (g >= 1000 ? `${(g / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} kg` : `${g} g`);
+    const card = (rotulo, valor, detalhe = '') => `<div class="caixa"><div class="suave">${rotulo}</div><div class="valor">${valor}</div>${detalhe ? `<div class="suave">${detalhe}</div>` : ''}</div>`;
+    const ORIGENS = { loja: 'Loja online', pdv: 'PDV', encomenda: 'Encomendas', revenda: 'Revenda' };
+    const tabela = (cab, linhas) => (linhas.length ? `<div class="tabela-wrap"><table><thead><tr>${cab.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${linhas.join('')}</tbody></table></div>` : '<p class="suave">Nada no período.</p>');
+    const semClique = 'style="cursor:default"';
+    el.innerHTML = `<form class="filtros-prod" id="form-periodo">
+        <label class="suave">De <input type="date" id="rel-de" value="${r.de}"></label>
+        <label class="suave">até <input type="date" id="rel-ate" value="${r.ate}"></label>
+        <button class="btn pequeno"><span>Ver</span></button>
+        ${[['Este mês', `${hoje.slice(0, 8)}01`, hoje], ['Últimos 30 dias', new Date(quando(`${hoje} 12:00:00`) - 29 * 864e5).toISOString().slice(0, 10), hoje]]
+          .map(([t, de, ate]) => `<button type="button" class="btn pequeno contorno" data-de="${de}" data-ate="${ate}"><span>${t}</span></button>`).join('')}
+      </form>
+      <h3>Vendas</h3>
+      <div class="cards-resumo">
+        ${card('Faturamento', brl(r.vendas.receita_cents), `${r.vendas.pedidos} venda(s) · ${r.vendas.pecas} peça(s)`)}
+        ${Object.entries(r.vendas.por_origem).map(([o, v]) => card(ORIGENS[o] || o, brl(v.receita_cents), `${v.pedidos} venda(s)`)).join('')}
+      </div>
+      <h3>Produção</h3>
+      <div class="cards-resumo">
+        ${card('Peças produzidas', r.producao.pecas, `${kg(r.producao.gramas)} de filamento`)}
+        ${card('Tempo de impressão', duracao(r.producao.tempo_min))}
+        ${card('Custo do material', brl(r.producao.custo_cents))}
+        ${card('Peças perdidas', `<span class="${r.perdas.pecas ? 'vermelho' : ''}">${r.perdas.pecas}</span>`, `taxa de perda ${r.perdas.taxa_pct.toLocaleString('pt-BR')}% · ${kg(r.perdas.gramas)}`)}
+        ${card('Custo das perdas', brl(r.perdas.custo_cents))}
+        ${card('Compras de insumos', brl(r.compras.valor_cents), `${r.compras.itens.length} compra(s)`)}
+      </div>
+      <p class="ajuda" style="margin-top:-1rem">Produção conta as peças que chegaram em <b>Pronto</b> no período (as importadas da planilha como já feitas não entram). O custo usa o preço médio dos insumos quando a peça ficou pronta.</p>
+      <h3>Por peça: vendido × produzido</h3>
+      ${tabela(['Peça', 'Vendidas', 'Faturamento', 'Produzidas', 'Perdidas', 'Custo material', 'Saldo (produzidas − vendidas)'],
+        r.comparativo.map((l) => `<tr ${semClique}><td>${esc(l.peca)}</td><td>${l.vendidas}</td><td>${brl(l.receita_cents)}</td><td>${l.produzidas}</td>
+          <td class="${l.perdidas ? 'vermelho' : ''}">${l.perdidas}</td><td>${brl(l.custo_cents + l.perdas_cents)}</td>
+          <td><strong class="${l.produzidas - l.vendidas < 0 ? 'vermelho' : ''}">${l.produzidas - l.vendidas > 0 ? '+' : ''}${l.produzidas - l.vendidas}</strong></td></tr>`))}
+      <p class="ajuda">A ligação entre venda e produção é pelo nome da peça (sem a opção entre parênteses). Peças com nomes diferentes na loja e no quadro aparecem em linhas separadas.</p>
+      <h3>Por impressora</h3>
+      ${tabela(['Impressora', 'Peças produzidas', 'Tempo', 'Filamento', 'Perdidas', 'Custo das perdas'],
+        Object.entries(r.producao.por_impressora).map(([n, i]) => `<tr ${semClique}><td>🖨️ ${esc(n)}</td><td>${i.pecas}</td><td>${duracao(i.tempo_min)}</td><td>${kg(i.gramas)}</td><td class="${i.perdidas ? 'vermelho' : ''}">${i.perdidas}</td><td>${brl(i.perdas_cents)}</td></tr>`))}
+      <h3>Perdas por motivo</h3>
+      ${tabela(['Motivo', 'Peças', 'Custo'], Object.entries(r.perdas.por_motivo).sort((a, b) => b[1].pecas - a[1].pecas).map(([m, v]) => `<tr ${semClique}><td>${esc(m)}</td><td>${v.pecas}</td><td>${brl(v.custo_cents)}</td></tr>`))}
+      <h3>Compras de insumos</h3>
+      ${tabela(['Data', 'Insumo', 'Quantidade', 'Valor', 'Fornecedor'], r.compras.itens.map((c) => `<tr ${semClique}><td>${ctx.data(c.criado_em)}</td><td>${esc(c.nome)}${c.cor ? ` · ${esc(c.cor)}` : ''}</td>
+        <td>${c.unidade === 'g' ? kg(c.quantidade) : `${c.quantidade} ${esc(c.unidade)}`}</td><td>${brl(c.valor_cents)}</td><td>${esc(c.fornecedor)}</td></tr>`))}`;
+    el.querySelector('#form-periodo').onsubmit = (e) => { e.preventDefault(); periodo = { de: el.querySelector('#rel-de').value, ate: el.querySelector('#rel-ate').value }; relatorio(el, esc).catch((er) => ctx.toast(er.message)); };
+    el.querySelectorAll('[data-de]').forEach((b) => b.onclick = () => { periodo = { de: b.dataset.de, ate: b.dataset.ate }; relatorio(el, esc).catch((er) => ctx.toast(er.message)); });
+  }
+
   // ---------- Impressoras ----------
+  // Hora "agora" no relógio do servidor (as datas do banco vêm no horário de São Paulo)
+  const quando = (s) => new Date(String(s).replace(' ', 'T')).getTime();
+  let desvio = 0;
+  const agoraServidor = () => Date.now() - desvio;
+  /** Andamento de uma peça imprimindo: {pct, falta_min, total_min} ou null (sem tempo / sem início). */
+  function andamento(c) {
+    const total = (c.tempo_min || 0) * c.quantidade;
+    if (!total || !c.imprimindo_desde) return null;
+    const passou = Math.max(0, (agoraServidor() - quando(c.imprimindo_desde)) / 60000);
+    return { total_min: total, pct: Math.min(100, Math.round(100 * passou / total)), falta_min: Math.max(0, Math.round(total - passou)) };
+  }
+  const duracao = (min) => (min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}` : `${min} min`);
+  const ANIMACAO = `<svg class="anim-impressora" viewBox="0 0 120 100" aria-hidden="true">
+    <rect x="8" y="6" width="104" height="8" rx="3" class="estrutura"/><rect x="10" y="6" width="6" height="86" class="estrutura"/><rect x="104" y="6" width="6" height="86" class="estrutura"/>
+    <rect x="6" y="88" width="108" height="8" rx="3" class="estrutura"/><rect x="28" y="80" width="64" height="6" rx="2" class="mesa"/>
+    <g class="peca"><rect x="44" y="60" width="32" height="20" rx="2"/></g>
+    <g class="cabecote"><rect x="-8" y="0" width="16" height="12" rx="2"/><path d="M-3 12h6l-3 6z"/></g></svg>`;
+
   function impressoras(el, esc) {
+    desvio = Date.now() - quando(dados.agora);
     const da = (id, coluna) => dados.cartoes.filter((c) => c.impressora_id === id && c.coluna === coluna);
-    el.innerHTML = `<div class="cabecalho" style="margin-bottom:1rem"><span class="suave">Onde cada peça está sendo impressa.</span>
+    const andamentoHtml = (c) => {
+      const a = andamento(c);
+      return `<div class="andamento" data-andamento="${c.id}">
+        <div style="display:flex;justify-content:space-between;gap:.5rem;font-size:.9rem"><span>▶ ${esc(c.titulo)}${c.quantidade > 1 ? ` (${c.quantidade}×)` : ''}</span>
+          <strong data-falta>${a ? (a.falta_min ? `falta ${duracao(a.falta_min)}` : 'deve ter terminado') : ''}</strong></div>
+        ${a ? `<div class="barra-prod" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${a.pct}"><span data-barra style="width:${a.pct}%"></span></div>
+          <div class="suave" style="font-size:.78rem" data-pct>${a.pct}% de ${duracao(a.total_min)}</div>`
+          : `<div class="suave" style="font-size:.8rem">${c.tempo_min ? '' : 'Informe o tempo de impressão na peça para ver quanto falta.'}</div>`}
+        ${c.imprimindo_desde || c.tempo_min ? `<button type="button" class="link-btn" data-reiniciar="${c.id}" style="font-size:.8rem">↻ recomeçar contagem</button>` : ''}</div>`;
+    };
+    el.innerHTML = `<div class="cabecalho" style="margin-bottom:1rem"><span class="suave">Onde cada peça está sendo impressa e quanto falta.</span>
         <button class="btn pequeno" id="nova-imp"><span>+ Nova impressora</span></button></div>
-      ${dados.impressoras.length ? `<div class="cards-resumo">${dados.impressoras.map((i) => {
+      ${dados.impressoras.length ? `<div class="grade-impressoras">${dados.impressoras.map((i) => {
         const agora = da(i.id, 'imprimindo');
-        return `<button type="button" class="caixa" data-imp="${i.id}" ${i.ativo ? '' : 'style="opacity:.5"'}>
-          <div style="display:flex;justify-content:space-between;gap:.5rem"><strong>🖨️ ${esc(i.nome)}</strong><span class="status-pedido ${agora.length ? 'st-em_preparacao' : 'st-entregue'}">${!i.ativo ? 'Parada' : agora.length ? 'Imprimindo' : 'Livre'}</span></div>
+        return `<div class="caixa cartao-impressora ${agora.length && i.ativo ? 'ativa' : ''}" ${i.ativo ? '' : 'style="opacity:.5"'}>
+          <div style="display:flex;justify-content:space-between;gap:.5rem;align-items:center">
+            <button type="button" class="link-btn" data-imp="${i.id}" style="font-weight:700;font-size:1rem;color:inherit;text-decoration:none">🖨️ ${esc(i.nome)}</button>
+            <span class="status-pedido ${agora.length ? 'st-em_preparacao' : 'st-entregue'}">${!i.ativo ? 'Parada' : agora.length ? 'Imprimindo' : 'Livre'}</span></div>
           <div class="suave" style="font-size:.85rem">${esc([i.modelo, i.local].filter(Boolean).join(' · '))}</div>
-          <div style="margin-top:.6rem;font-size:.9rem">${agora.length ? agora.map((c) => `▶ ${esc(c.titulo)}${c.quantidade > 1 ? ` (${c.quantidade}×)` : ''}`).join('<br>') : '<span class="suave">Nada imprimindo</span>'}</div>
-          <div class="suave" style="font-size:.8rem;margin-top:.5rem">Na fila: ${da(i.id, 'fila').length} · Prontas: ${da(i.id, 'pronto').length}</div></button>`;
+          ${agora.length && i.ativo ? ANIMACAO : ''}
+          <div style="margin-top:.6rem">${agora.length ? agora.map(andamentoHtml).join('') : '<span class="suave">Nada imprimindo</span>'}</div>
+          <div class="suave" style="font-size:.8rem;margin-top:.5rem">Na fila: ${da(i.id, 'fila').length} · Prontas: ${da(i.id, 'pronto').length}</div></div>`;
       }).join('')}</div>` : '<div class="caixa vazio"><p class="suave">Nenhuma impressora cadastrada. Elas também são criadas ao importar a planilha.</p></div>'}
       ${(() => {
         const soltas = dados.cartoes.filter((c) => c.coluna === 'imprimindo' && !c.impressora_id);
@@ -398,6 +564,22 @@ window.Producao = (() => {
     el.querySelectorAll('[data-solta]').forEach((b) => b.onclick = () => escolherImpressora(dados.cartoes.find((c) => c.id === Number(b.dataset.solta))));
     el.querySelector('#nova-imp').onclick = () => editarImpressora({});
     el.querySelectorAll('[data-imp]').forEach((b) => b.onclick = () => editarImpressora(dados.impressoras.find((i) => i.id === Number(b.dataset.imp))));
+    el.querySelectorAll('[data-reiniciar]').forEach((b) => b.onclick = async () => {
+      if (!confirm('Recomeçar a contagem do tempo desta impressão a partir de agora?')) return;
+      try { await ctx.api(`/api/admin/producao/cartoes/${b.dataset.reiniciar}/iniciar`, { method: 'POST' }); recarregar(); } catch (err) { ctx.toast(err.message); }
+    });
+    // Atualiza barras e tempo a cada 30 s enquanto a tela estiver aberta
+    const timer = setInterval(() => {
+      if (!document.body.contains(el) || sub !== 'impressoras') return clearInterval(timer);
+      el.querySelectorAll('[data-andamento]').forEach((n) => {
+        const a = andamento(dados.cartoes.find((c) => c.id === Number(n.dataset.andamento)));
+        if (!a) return;
+        n.querySelector('[data-falta]').textContent = a.falta_min ? `falta ${duracao(a.falta_min)}` : 'deve ter terminado';
+        n.querySelector('[data-barra]').style.width = `${a.pct}%`;
+        n.querySelector('[role=progressbar]').setAttribute('aria-valuenow', a.pct);
+        n.querySelector('[data-pct]').textContent = `${a.pct}% de ${duracao(a.total_min)}`;
+      });
+    }, 30_000);
   }
 
   function editarImpressora(i) {

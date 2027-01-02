@@ -33,13 +33,26 @@ Loja virtual em Node.js com vitrine, carrinho, Mercado Pago (Pix com desconto, c
   - **Filamento:** cor e gramas por peça. Com **AMS** marcado, dá para colocar várias cores (até 16).
     Escolhendo o filamento do estoque, as gramas × quantidade saem do estoque quando a peça chega em Pronto.
   - Ao colocar uma peça em **Imprimindo**, é preciso dizer em qual impressora. Peças soltas nessa etapa aparecem com aviso em 🖨️ Impressoras.
+  - **⚠️ Perdas:** no cartão, registre a impressão que falhou (peças, até quantos % imprimiu, motivo e impressora).
+    O filamento gasto sai do estoque e o custo da perda é calculado. "Desfazer" apaga a perda e devolve o filamento.
 - **Enviar para a produção:** botão no pedido (loja ou PDV) e na encomenda de revenda. Ele cria um cartão em "A imprimir" para cada item.
 - **🧵 Insumos:** filamentos, argolas, sacos, embalagens etc., com estoque em gramas, unidades ou metros e um aviso de mínimo.
   - Os insumos gastos em cada peça saem do estoque quando o cartão chega em **Pronto** e voltam se ele sair de lá.
   - Os que estão abaixo do mínimo aparecem no Resumo.
+  - **🛒 Registrar compra:** quantidade comprada (filamento em kg, o resto em unidades ou metros), valor pago e fornecedor.
+    O estoque sobe e o custo vira o **custo médio** (o que sobrou + o que chegou). As últimas compras aparecem na ficha do insumo.
+  - Autocompletar em nome, cor, marca e fornecedor.
   - **Custo:** filamento em R$ **por kg**; os outros insumos por unidade ou por metro.
     Com o custo preenchido, a peça mostra o custo do material por peça e no total (gramas × R$/kg + outros insumos).
 - **🖨️ Impressoras:** cadastro e o que cada uma está imprimindo agora (Livre / Imprimindo / Parada).
+  - Para cada peça imprimindo: **quanto falta**, uma **barra de progresso** e uma animação da impressora.
+  - A conta é tempo da peça × quantidade, a partir da hora em que ela entrou em Imprimindo, e atualiza a cada 30 s. "Recomeçar contagem" zera o relógio se a impressão foi reiniciada.
+- **📊 Vendas × produção:** relatório por período (este mês, últimos 30 dias ou datas escolhidas).
+  - Faturamento por canal (loja, PDV, encomendas, revenda).
+  - Peças produzidas, filamento, tempo e custo do material.
+  - Perdas (taxa, custo, por motivo e por impressora) e compras de insumos.
+  - Comparativo por peça: vendidas × produzidas × perdidas.
+  - Produção conta as peças que chegaram em Pronto no período. A ligação venda × produção é pelo nome da peça.
 - **📥 Importar planilha:** cole o link da planilha "Peças para Imprimir" do Google. Ela precisa estar compartilhada com "qualquer pessoa com o link".
   - Cada seção vira uma categoria.
   - Uma impressora na coluna "Feito" manda a peça para Pronto (a impressora é cadastrada sozinha). Com quantidade vai para A imprimir; sem nada, para Ideias.

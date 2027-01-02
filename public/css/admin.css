@@ -103,3 +103,24 @@ tbody tr:hover { background: var(--painel); }
 .etiquetas-prod span { background: #0d0d10; border-radius: 6px; padding: .05rem .4rem; }
 .etiquetas-prod .imp { background: #1e3a8a; color: #bfdbfe; }
 .etiquetas-prod .ped { background: #3f1d1d; color: #fecaca; }
+/* Impressoras: andamento e animação da impressão */
+.grade-impressoras { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; }
+.cartao-impressora { margin: 0; padding: 1.1rem; }
+.cartao-impressora.ativa { border-color: #3b82f6; }
+.andamento { padding: .5rem 0; border-top: 1px solid var(--linha); }
+.andamento:first-child { border-top: 0; }
+.barra-prod { height: 10px; background: #0d0d10; border-radius: 999px; overflow: hidden; margin: .4rem 0 .2rem; border: 1px solid var(--linha); }
+.barra-prod span { display: block; height: 100%; background: linear-gradient(90deg, #3b82f6, #60a5fa, #3b82f6); background-size: 200% 100%; animation: barra-prod 2s linear infinite; border-radius: 999px; transition: width .6s ease; }
+@keyframes barra-prod { to { background-position: -200% 0; } }
+.anim-impressora { display: block; width: 120px; height: 100px; margin: .6rem auto 0; }
+.anim-impressora .estrutura { fill: #3f3f46; }
+.anim-impressora .mesa { fill: #52525b; }
+.anim-impressora .peca rect { fill: var(--vermelho); transform-box: fill-box; transform-origin: bottom; animation: peca-sobe 6s ease-in-out infinite; }
+.anim-impressora .cabecote { fill: #e4e4e7; animation: cabecote 1.2s ease-in-out infinite alternate, cabecote-sobe 6s ease-in-out infinite; }
+.anim-impressora .cabecote path { fill: var(--vermelho); }
+@keyframes cabecote { from { translate: 46px 0; } to { translate: 74px 0; } }
+@keyframes cabecote-sobe { 0% { transform: translateY(62px); } 90% { transform: translateY(42px); } 100% { transform: translateY(62px); } }
+@keyframes peca-sobe { 0% { transform: scaleY(.05); } 90% { transform: scaleY(1); } 100% { transform: scaleY(.05); } }
+@media (prefers-reduced-motion: reduce) {
+  .anim-impressora *, .barra-prod span { animation: none !important; }
+}
