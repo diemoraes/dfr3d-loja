@@ -655,6 +655,9 @@
       peso_g: 200, largura_cm: 10, altura_cm: 10, comprimento_cm: 10, variacoes_brutas: [], variacao_rotulo: 'Tamanho', arquivos_imagens: [], ml_item_id: '', tiktok_item_id: '' };
     const canal = p.ml_item_id || p.tiktok_item_id;
     abrirGaveta(`<span class="etiqueta">${novo ? 'Novo produto' : 'Editar produto'}</span><h2>${esc(p.nome || 'Cadastrar produto')}</h2>
+      <label>Fotos <span class="suave">(a primeira é a capa)</span></label>
+      <div class="fotos-produto" id="fotos">${p.arquivos_imagens.map((f, i) => `<div class="f"><img src="/uploads/${esc(f)}" alt="">${i === 0 ? '<span class="capa">CAPA</span>' : ''}</div>`).join('')}<span id="fotos-novas" style="display:contents"></span>
+        <label class="add">+ Fotos<input type="file" id="nova-foto" accept="image/*" multiple hidden></label></div>
       <form id="form-produto">
         <div class="campo"><label for="p-nome">Nome</label><input id="p-nome" value="${esc(p.nome)}" required maxlength="120"></div>
         <div class="linha-campos">
@@ -682,14 +685,20 @@
           <div class="campo"><label for="p-alt" class="suave">Alt. (cm)</label><input id="p-alt" type="number" min="1" value="${p.altura_cm}"></div>
           <div class="campo"><label for="p-comp" class="suave">Comp. (cm)</label><input id="p-comp" type="number" min="1" value="${p.comprimento_cm}"></div>
         </div>
-        ${novo ? '<p class="ajuda">Depois de criar, você adiciona as fotos.</p>' : `<div class="campo"><label>Fotos</label>
-          <div style="display:flex;gap:.5rem;flex-wrap:wrap">${p.arquivos_imagens.map((f) => `<div class="mini-foto" style="width:64px;height:64px">${foto(f)}</div>`).join('')}</div>
-          <input id="nova-foto" type="file" accept="image/*" multiple style="margin-top:.5rem"></div>`}
         <div class="acoes-gaveta"><button class="btn"><span>${novo ? 'Criar produto' : 'Salvar'}</span></button></div>
       </form>`);
     const catCampo = CategoriaCampo.montar($('#p-cat'), categoriasLoja);
     $('#p-sob').onchange = (e) => { $('#p-estoque').disabled = e.target.checked; if (!e.target.checked && !$('#p-estoque').value) $('#p-estoque').value = 1; };
+    const pendentes = []; // produto novo: as fotos sobem depois que ele é criado
     $('#nova-foto')?.addEventListener('change', async (ev) => {
+      if (novo) {
+        for (const arquivo of ev.target.files) {
+          pendentes.push(arquivo);
+          $('#fotos-novas').insertAdjacentHTML('beforeend', `<div class="f"><img src="${URL.createObjectURL(arquivo)}" alt="">${pendentes.length === 1 ? '<span class="capa">CAPA</span>' : ''}</div>`);
+        }
+        ev.target.value = '';
+        return;
+      }
       let atual = p;
       for (const arquivo of ev.target.files) {
         try { atual = await api(`/api/vendas/produtos/${p.id}/imagens`, { method: 'POST', body: { dados: await reduzirFoto(arquivo) } }); }
@@ -707,9 +716,14 @@
         variacao_rotulo: $('#p-var-rot').value, variacoes, personalizacao_campos: p.personalizacao_campos || [] };
       try {
         const salvo = await api(novo ? '/api/vendas/produtos' : '/api/vendas/produtos/' + p.id, { method: novo ? 'POST' : 'PUT', body: corpo });
-        toast(novo ? 'Produto criado! Agora adicione as fotos.' : 'Produto salvo.');
+        let final = salvo;
+        for (const arquivo of pendentes) {
+          try { final = await api(`/api/vendas/produtos/${salvo.id}/imagens`, { method: 'POST', body: { dados: await reduzirFoto(arquivo) } }); }
+          catch (err) { toast(err.message); }
+        }
+        toast(novo ? 'Produto criado!' : 'Produto salvo.');
         produtos();
-        if (novo) formProduto(salvo); else fecharGaveta();
+        if (novo && !pendentes.length) formProduto(final); else fecharGaveta();
       } catch (err) { toast(err.message); }
     };
   }
