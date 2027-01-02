@@ -55,6 +55,12 @@ window.ProdutoForm = (() => {
         <div class="campo"><label for="p-maker">Link do MakerWorld <span class="suave">(modelo para imprimir — uso interno, vai para o cartão da produção)</span></label>
           <div class="copiar"><input id="p-maker" type="url" inputmode="url" autocapitalize="none" value="${esc(p.makerworld_url || '')}" placeholder="https://makerworld.com/pt/models/…">
           <a class="btn pequeno contorno" id="abrir-maker" target="_blank" rel="noopener" ${p.makerworld_url ? `href="${esc(p.makerworld_url)}"` : 'hidden'}><span>Abrir ↗</span></a><button type="button" class="btn pequeno" id="carregar-link"><span>⬇ Carregar informações</span></button></div>
+          <details id="atalho-link" style="margin-top:.5rem"><summary class="suave" style="cursor:pointer">O site bloqueou (erro 403)? Copiar do seu navegador</summary>
+            <ol class="ajuda" style="margin:.5rem 0 .5rem 1.1rem"><li>Arraste este botão para a barra de favoritos do navegador: <a class="btn pequeno contorno" id="atalho-marcador" href="#" onclick="return false"><span>📋 Copiar do MakerWorld</span></a></li>
+              <li>Abra a página do modelo no MakerWorld e clique nesse favorito (ele copia nome, descrição, foto e o que o site informar).</li>
+              <li>Volte aqui, cole no campo abaixo e clique em <b>Usar dados colados</b>.</li></ol>
+            <textarea id="dados-colados" style="min-height:60px" placeholder="Cole aqui o que o favorito copiou"></textarea>
+            <button type="button" class="btn pequeno" id="usar-colado" style="margin-top:.4rem"><span>Usar dados colados</span></button></details>
           <div class="ajuda" id="link-info">Cole o link e clique em <b>Carregar informações</b>: o sistema puxa o que o site publicar (nome, descrição, foto, autor, palavras-chave) e preenche só o que estiver em branco.</div></div>
         <div class="campo"><label>Características <span class="suave">(ficha técnica que aparece na página do produto e na lupa do PDV)</span></label>
           <div id="caracs">${(p.caracteristicas || []).map((c) => linhaCarac(c)).join('')}</div>
@@ -125,6 +131,10 @@ window.ProdutoForm = (() => {
       $('#p-estoque').required = false;
       $('#p-revenda').required = false; // na ideia nem o valor de repasse da vendedora é obrigatório
       $('#p-preco').placeholder = 'opcional na ideia';
+      // a categoria organiza as ideias: sobe para logo abaixo do nome
+      const campoCat = $('#p-cat').closest('.campo');
+      campoCat.querySelector('label').innerHTML = 'Categoria <span class="suave">(as ideias são organizadas por ela)</span>';
+      $('#p-nome').closest('.campo').after(campoCat);
       document.querySelector('.acoes-gaveta a[href^="/produto/"]')?.remove();
     }
     let aoMudarCombos = () => {}; // redesenha a grade de estoque quando tamanhos/cores mudam
@@ -187,13 +197,12 @@ window.ProdutoForm = (() => {
     new MutationObserver(() => desenharGrade()).observe($('#variacoes'), { childList: true });
     desenharGrade();
     $('#p-maker').addEventListener('input', (e) => { const a = $('#abrir-maker'), v = e.target.value.trim(); a.hidden = !/^https?:\/\//i.test(v); if (!a.hidden) a.href = v; });
-    // Carregar informações do link: preenche só o que está em branco
-    $('#carregar-link').onclick = async (e) => {
-      const b = e.currentTarget, url = $('#p-maker').value.trim();
-      if (!/^https?:\/\//i.test(url)) return toast('Cole primeiro o link (começa com https://).');
+    $('#atalho-marcador').setAttribute('href', "javascript:(()=>{const m=n=>{const e=document.querySelector('meta[property=\"'+n+'\"],meta[name=\"'+n+'\"]');return e?e.content:''};const ld=[...document.querySelectorAll('script[type=\"application/ld+json\"]')].map(s=>{try{return JSON.parse(s.textContent)}catch(e){return null}}).filter(Boolean);const h=document.querySelector('h1');const d={url:location.href,titulo:m('og:title')||(h?h.innerText:'')||document.title,descricao:m('og:description')||m('description'),imagem:m('og:image'),palavras:m('keywords'),ld:JSON.stringify(ld).slice(0,30000)};const t=JSON.stringify(d);navigator.clipboard.writeText(t).then(()=>alert('Copiado! Volte ao sistema e cole no campo.'),()=>prompt('Copie este texto e cole no sistema:',t))})()"); // só o navegador do usuário executa; href definido aqui para não passar pelo escape do template
+    // Carregar informações do link (ou do que foi copiado do navegador): preenche só o que está em branco
+    const carregarInfo = async (b, corpo) => {
       const rotulo = b.innerHTML; b.disabled = true; b.innerHTML = '<span>Carregando…</span>';
       try {
-        const r = await api('/api/admin/link-info', { method: 'POST', body: { url } });
+        const r = await api('/api/admin/link-info', { method: 'POST', body: corpo });
         const feito = [];
         if (r.titulo && !$('#p-nome').value.trim()) { $('#p-nome').value = r.titulo; feito.push('nome'); }
         if (r.descricao && !$('#p-desc').value.trim()) { $('#p-desc').value = r.descricao; feito.push('descrição'); }
@@ -215,12 +224,27 @@ window.ProdutoForm = (() => {
           feito.push('foto');
         }
         const el = $('#link-info');
-        if (el) el.innerHTML = feito.length ? `✔ Carreguei: <b>${feito.join(', ')}</b> (de ${esc(r.site)}). Confira e ajuste antes de salvar.${r.aviso ? ` <span class="vermelho">${esc(r.aviso)}</span>` : ''}` : `Nada novo para preencher (os campos já estavam preenchidos).${r.aviso ? ` <span class="vermelho">${esc(r.aviso)}</span>` : ''}`;
+        const aviso = r.aviso ? ` <span class="vermelho">${esc(r.aviso)}</span>` : '';
+        if (el) el.innerHTML = feito.length ? `✔ Carreguei: <b>${feito.join(', ')}</b>${r.site ? ` (de ${esc(r.site)})` : ''}. Confira e ajuste antes de salvar. A <b>categoria</b> e o tamanho você preenche à mão.${aviso}` : `Nada novo para preencher (os campos já estavam preenchidos).${aviso}`;
         toast(feito.length ? `Carreguei: ${feito.join(', ')}.` : 'Nada novo para preencher.');
+        return true;
       } catch (err) {
-        const el = $('#link-info'); if (el) el.innerHTML = `<span class="vermelho">${esc(err.message)}</span>`;
+        const el = $('#link-info'); if (el) el.innerHTML = `<span class="vermelho">${esc(err.message)}</span> Se o site bloqueia o sistema (erro 403), use o atalho abaixo: ele copia os dados direto do seu navegador.`;
+        $('#atalho-link').open = true;
         toast(err.message);
       } finally { b.disabled = false; b.innerHTML = rotulo; }
+    };
+    $('#carregar-link').onclick = (e) => {
+      const url = $('#p-maker').value.trim();
+      if (!/^https?:\/\//i.test(url)) return toast('Cole primeiro o link (começa com https://).');
+      carregarInfo(e.currentTarget, { url });
+    };
+    $('#usar-colado').onclick = (e) => {
+      const texto = $('#dados-colados').value.trim();
+      let colado;
+      try { colado = JSON.parse(texto); } catch { return toast('Cole aqui o texto que o atalho copiou (clique no favorito com a página do modelo aberta).'); }
+      if (!$('#p-maker').value.trim() && colado.url) { $('#p-maker').value = colado.url; $('#p-maker').dispatchEvent(new Event('input')); }
+      carregarInfo(e.currentTarget, { colado }).then((ok) => { if (ok) $('#dados-colados').value = ''; });
     };
     const catCampo = CategoriaCampo.montar($('#p-cat'), categorias());
     $('#add-var').onclick = () => { $('#variacoes').insertAdjacentHTML('beforeend', linhaVariacao('', '')); $('#variacoes .var:last-child input').focus(); };

@@ -101,6 +101,35 @@ export async function infoDoLink(link) {
   return { titulo, descricao, autor, palavras, imagem, aviso, site: u.hostname.replace(/^www\./, '') };
 }
 
+/**
+ * Mesma resposta de infoDoLink, mas a partir do que o usuário copiou do próprio navegador (atalho "Copiar do MakerWorld"):
+ * serve para sites que bloqueiam o acesso do servidor. `d` = { url, titulo, descricao, imagem, palavras, ld }.
+ */
+export async function infoDosDadosColados(d) {
+  if (!d || typeof d !== 'object') throw new HttpError(400, 'Os dados colados não são válidos.');
+  let host = '';
+  try { host = new URL(String(d.url || '')).hostname; } catch { /* sem link */ }
+  let ld = {};
+  try { ld = jsonLd(`<script type="application/ld+json">${String(d.ld || '[]').replace(/<\/script/gi, '')}</script>`); } catch { /* ignora */ }
+  const titulo = limparTitulo(entidades(d.titulo || ld.name || ''), host || 'x').slice(0, 120);
+  const descricao = entidades(d.descricao || ld.description || '').slice(0, 1500);
+  const autor = entidades(typeof ld.author === 'string' ? ld.author : ld.author?.name || '').slice(0, 80);
+  const palavras = String(d.palavras || (Array.isArray(ld.keywords) ? ld.keywords.join(',') : ld.keywords) || '').split(',').map((x) => entidades(x)).filter(Boolean).slice(0, 12);
+  let imagem = '', aviso = '';
+  const url = String(d.imagem || primeiraImagem(ld.image) || '').trim();
+  if (url) {
+    try {
+      const img = new URL(url);
+      await conferirDestino(img);
+      const { buf } = await pedir(img.href, 'image/*', 5 * 1024 * 1024);
+      const tipo = tipoDaImagem(buf);
+      if (tipo) imagem = `data:${tipo};base64,${buf.toString('base64')}`; else aviso = 'A foto não está em JPG, PNG ou WEBP.';
+    } catch (e) { aviso = `A foto não veio: ${e.message}`; }
+  }
+  if (!titulo && !descricao && !imagem) throw new HttpError(400, 'Não encontrei informações nos dados colados.');
+  return { titulo, descricao, autor, palavras, imagem, aviso, site: host.replace(/^www\./, '') };
+}
+
 /** Bytes da imagem de capa do link. */
 export async function fotoDoLink(link) {
   const { u, html } = await paginaDoLink(link);

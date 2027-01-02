@@ -8,7 +8,7 @@ import { sendJson, readJson, HttpError, limpar, soDigitos, exigir, slugify, serv
 import { login, logoutCookie, usuarioLogado, exigirAdmin, exigirUsuario } from '../auth.js';
 import { emitir } from '../eventos.js';
 import { salvarImagem, salvarImagemBuffer, apagarImagem, privadoDir } from '../uploads.js';
-import { fotoDoLink, infoDoLink } from '../foto-do-link.js';
+import { fotoDoLink, infoDoLink, infoDosDadosColados } from '../foto-do-link.js';
 import { mpAtivo, criarPagamento } from '../mercadopago.js';
 import { emailAtivo, celularAtivo, enviarEmail, avisarCelular } from '../notificacoes.js';
 import { etiquetaAtiva, gerarEtiqueta, buscarRastreio } from '../etiqueta.js';
@@ -240,7 +240,8 @@ export function rotasAdmin(r) {
   // Puxa título, descrição, autor, palavras-chave e foto do link (MakerWorld ou outro site) para preencher a ficha
   r.post('/api/admin/link-info', async (req, res) => {
     exigirUsuario(req);
-    sendJson(res, 200, await infoDoLink(limpar((await readJson(req)).url, 600)));
+    const b = await readJson(req, 2 * 1024 * 1024);
+    sendJson(res, 200, b.colado ? await infoDosDadosColados(b.colado) : await infoDoLink(limpar(b.url, 600)));
   });
 
   // Foto de capa tirada do link cadastrado (MakerWorld ou outro site): entra como primeira foto
