@@ -78,6 +78,9 @@ function novoCartao(d) {
 }
 
 // ---------- Importação da planilha "Peças para Imprimir" (Google Sheets) ----------
+/** Nomes diferentes na planilha para a mesma máquina. */
+const MESMA_IMPRESSORA = { moraes01: 'Moraes' };
+
 /** CSV (RFC 4180) → linhas. */
 export function lerCsv(texto) {
   const linhas = []; let linha = [], campo = '', aspas = false;
@@ -111,7 +114,8 @@ export function cartoesDaPlanilha(linhas) {
     if (link.toLowerCase() === 'link') { secao = nome.replace(/^Produtos?\s+/i, ''); continue; }
     if (!nome) continue;
     const curto = feito && feito.length <= 12;
-    const impressora = curto ? feito.replace(/([A-Za-zÀ-ú])\s+(\d)/, '$1$2') : '';
+    const junto = curto ? feito.replace(/([A-Za-zÀ-ú])\s+(\d)/, '$1$2') : '';
+    const impressora = MESMA_IMPRESSORA[junto.toLowerCase()] || junto;
     const qtdNum = parseInt(qtd, 10);
     const obs = [!curto && feito, ams && `AMS: ${ams}`, qtd && String(qtdNum) !== qtd && `Quantidade: ${qtd}`, link && !/^https?:\/\//i.test(link) && link !== nome && link]
       .filter(Boolean).join('\n');

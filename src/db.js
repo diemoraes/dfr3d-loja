@@ -389,6 +389,18 @@ if (db.prepare('SELECT COUNT(*) n FROM usuarios').get().n === 0) {
   }
 }
 
+// "Moraes01" e "Moraes" são a mesma impressora (a planilha usa as duas grafias): junta na "Moraes".
+{
+  const duplicada = db.prepare("SELECT id FROM impressoras WHERE LOWER(nome) = 'moraes01'").get();
+  if (duplicada) {
+    let principal = db.prepare("SELECT id FROM impressoras WHERE LOWER(nome) = 'moraes'").get();
+    if (principal) {
+      db.prepare('UPDATE producao_cartoes SET impressora_id = ? WHERE impressora_id = ?').run(principal.id, duplicada.id);
+      db.prepare('DELETE FROM impressoras WHERE id = ?').run(duplicada.id);
+    } else db.prepare("UPDATE impressoras SET nome = 'Moraes' WHERE id = ?").run(duplicada.id);
+  }
+}
+
 export const STATUS_REVENDA = {
   pendente: 'Pendente',
   em_preparacao: 'Em preparação',
