@@ -5,7 +5,7 @@ import { exigirAdmin } from '../auth.js';
 import { eventos, emitir } from '../eventos.js';
 
 // "prioridade": peças já vendidas (encomenda do PDV, pedido pago, revenda, venda do Mercado Livre sem estoque) — imprimir primeiro
-export const COLUNAS_PRODUCAO = { ideias: 'Ideias', prioridade: '🔥 Prioridade (vendido)', fila: 'A imprimir', imprimindo: 'Imprimindo', acabamento: 'Acabamento', pronto: 'Pronto' };
+export const COLUNAS_PRODUCAO = { prioridade: '🔥 Prioridade (vendido)', fila: 'Ideias a imprimir', imprimindo: 'Imprimindo', acabamento: 'Acabamento', pronto: 'Pronto' };
 export const TIPOS_INSUMO = { filamento: 'Filamento', argola: 'Argola', nfc: 'Tag NFC', saco: 'Saco / sacola', embalagem: 'Embalagem', cartao: 'Cartão / impresso', outro: 'Outro' };
 export const NA_VENDA = { 0: 'Não aparece na venda', 1: 'Escolher na venda', 2: 'Vai em toda venda' };
 export const UNIDADES = { g: 'gramas', un: 'unidades', m: 'metros' };
@@ -309,7 +309,7 @@ export function cartoesDaPlanilha(linhas) {
       titulo: nome.slice(0, 255), categoria: secao.slice(0, 120), link: /^https?:\/\//i.test(link) ? link.slice(0, 600) : '',
       quantidade: qtdNum > 0 ? qtdNum : 1, cor: cor.slice(0, 120), impressora, observacoes: obs.slice(0, 3000),
       repasse_cents: preco(repasse), revenda_cents: preco(revenda),
-      coluna: impressora ? 'pronto' : qtd ? 'fila' : 'ideias',
+      coluna: impressora ? 'pronto' : 'fila',
     });
   }
   return cartoes;

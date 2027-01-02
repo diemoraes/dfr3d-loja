@@ -371,6 +371,8 @@ adicionarColuna('insumos', 'na_venda', 'INTEGER DEFAULT 0');
 adicionarColuna('producao_cartoes', 'pedido_item', 'INTEGER');
 adicionarColuna('pedidos', 'pago_cents', 'INTEGER');                    // PDV: quanto já foi pago (NULL = tudo, vendas antigas)
 adicionarColuna('pedidos', 'pagamentos', "TEXT DEFAULT '[]'");          // PDV: [{valor_cents, forma, em, por, tipo}] (sinal e saldo)           // qual item do pedido este cartão produz (entrega por item)             // 0 não aparece · 1 escolher na venda · 2 vai em toda venda
+// Coluna "Ideias" foi unida a "A imprimir" (agora "Ideias a imprimir")
+db.exec("UPDATE producao_cartoes SET coluna = 'fila' WHERE coluna = 'ideias'");
 adicionarColuna('producao_cartoes', 'destino', "TEXT DEFAULT ''");          // ao concluir: estoque | novo (pré-cadastro) | pedido | nenhum
 adicionarColuna('producao_cartoes', 'destino_produto_id', 'INTEGER');          // produto que recebeu a peça (estoque ou pré-cadastro)
 adicionarColuna('producao_cartoes', 'estoque_somado', 'INTEGER DEFAULT 0');    // quantas peças entraram no estoque (voltam se o cartão sair de Pronto)

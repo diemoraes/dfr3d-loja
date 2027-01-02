@@ -407,7 +407,7 @@ window.Producao = (() => {
     ctx.abrirGaveta(`<span class="etiqueta">Importar</span><h2>Planilha do Google</h2>
       <p>Cada linha vira uma peça no quadro, com a categoria da seção, link, quantidade, cor e os valores de repasse e revenda.</p>
       <ul class="ajuda"><li>Com impressora na coluna “Feito”: vai para <b>Pronto</b>, e a impressora é cadastrada se ainda não existir.</li>
-        <li>Com quantidade: <b>A imprimir</b>. Sem nada: <b>Ideias</b>.</li>
+        <li>Entram em <b>Ideias a imprimir</b>.</li>
         <li>Peças que já estão no quadro (mesmo nome e categoria) são puladas — pode importar de novo sem duplicar.</li></ul>
       <form id="form-importar"><div class="campo"><label for="url-planilha">Link da planilha</label>
         <input id="url-planilha" required placeholder="https://docs.google.com/spreadsheets/d/…/edit#gid=0"></div>
@@ -679,7 +679,8 @@ window.Producao = (() => {
         ${a ? `<div class="barra-prod" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${a.pct}"><span data-barra style="width:${a.pct}%"></span></div>
           <div class="suave" style="font-size:.78rem" data-pct>${a.pct}% de ${duracao(a.total_min)}</div>`
           : `<div class="suave" style="font-size:.8rem">${c.tempo_min ? '' : 'Informe o tempo de impressão na peça para ver quanto falta.'}</div>`}
-        ${c.imprimindo_desde || c.tempo_min ? `<button type="button" class="link-btn" data-reiniciar="${c.id}" style="font-size:.8rem">↻ recomeçar contagem</button>` : ''}</div>`;
+        ${c.imprimindo_desde || c.tempo_min ? `<button type="button" class="link-btn" data-reiniciar="${c.id}" style="font-size:.8rem">↻ recomeçar contagem</button>` : ''}
+        <div style="margin-top:.4rem"><button type="button" class="btn pequeno" data-concluir="${c.id}"><span>✔ Concluir</span></button></div></div>`;
     };
     el.innerHTML = `<div class="cabecalho" style="margin-bottom:1rem"><span class="suave">Onde cada peça está sendo impressa e quanto falta.</span>
         <button class="btn pequeno" id="nova-imp"><span>+ Nova impressora</span></button></div>
@@ -702,6 +703,7 @@ window.Producao = (() => {
     el.querySelectorAll('[data-solta]').forEach((b) => b.onclick = () => escolherImpressora(dados.cartoes.find((c) => c.id === Number(b.dataset.solta))));
     el.querySelector('#nova-imp').onclick = () => editarImpressora({});
     el.querySelectorAll('[data-imp]').forEach((b) => b.onclick = () => editarImpressora(dados.impressoras.find((i) => i.id === Number(b.dataset.imp))));
+    el.querySelectorAll('[data-concluir]').forEach((b) => b.onclick = () => concluir(dados.cartoes.find((c) => c.id === Number(b.dataset.concluir))));
     el.querySelectorAll('[data-reiniciar]').forEach((b) => b.onclick = async () => {
       if (!confirm('Recomeçar a contagem do tempo desta impressão a partir de agora?')) return;
       try { await ctx.api(`/api/admin/producao/cartoes/${b.dataset.reiniciar}/iniciar`, { method: 'POST' }); recarregar(); } catch (err) { ctx.toast(err.message); }

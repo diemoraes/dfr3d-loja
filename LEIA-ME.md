@@ -25,7 +25,7 @@ Loja virtual em Node.js com vitrine, carrinho, Mercado Pago (Pix com desconto, c
 | 13 | **Estoque sincronizado com o Mercado Livre**: venda no site atualiza o anúncio; venda no ML baixa o estoque no site. | `ML_*` + painel → Integrações |
 
 ### Novo: controle de produção (painel → Produção)
-- **🗂️ Quadro** estilo Trello, com um cartão por peça. Arraste os cartões entre **Ideias → A imprimir → Imprimindo → Acabamento → Pronto**.
+- **🗂️ Quadro** estilo Trello, com um cartão por peça. Arraste os cartões entre **Ideias a imprimir → Imprimindo → Acabamento → Pronto**.
   - Cada cartão tem impressora, quantidade, cor, categoria, link do modelo, repasse DFR, revenda, pedido de origem e observações.
   - Dá para filtrar por impressora, categoria ou busca. No celular, troque a etapa dentro do cartão.
   - **Autocompletar** em Peça, Cor e Categoria. Ao escolher uma peça já feita antes, os campos vazios são copiados dela (categoria, link, filamentos, tempo e valores).
@@ -36,7 +36,7 @@ Loja virtual em Node.js com vitrine, carrinho, Mercado Pago (Pix com desconto, c
   - **Outros insumos por peça:** argola do chaveiro, tag NFC etc., com os atalhos **+ Argola** e **+ NFC**. A quantidade é por peça (× quantidade do cartão) e sai do estoque em Pronto.
   - **⚠️ Perdas:** no cartão, registre a impressão que falhou (peças, até quantos % imprimiu, motivo e impressora).
     O filamento gasto sai do estoque e o custo da perda é calculado. "Desfazer" apaga a perda e devolve o filamento.
-- **🔥 Prioridade (vendido):** coluna antes de "A imprimir", só para peças já vendidas. Entram nela:
+- **🔥 Prioridade (vendido):** coluna antes de "Ideias a imprimir", só para peças já vendidas. Entram nela:
   - as encomendas do PDV e os pedidos/encomendas de revenda enviados à produção;
   - as **vendas do Mercado Livre sem peça pronta**: produto "feito sob demanda" ligado ao anúncio, ou estoque menor que a venda (entra só o que falta).
 - **Enviar para a produção:** botão no pedido (loja ou PDV) e na encomenda de revenda. Ele cria um cartão na Prioridade para cada item.
@@ -64,7 +64,7 @@ Loja virtual em Node.js com vitrine, carrinho, Mercado Pago (Pix com desconto, c
   - Produção conta as peças que chegaram em Pronto no período. A ligação venda × produção é pelo nome da peça.
 - **📥 Importar planilha:** cole o link da planilha "Peças para Imprimir" do Google. Ela precisa estar compartilhada com "qualquer pessoa com o link".
   - Cada seção vira uma categoria.
-  - Uma impressora na coluna "Feito" manda a peça para Pronto (a impressora é cadastrada sozinha). Com quantidade vai para A imprimir; sem nada, para Ideias.
+  - Uma impressora na coluna "Feito" manda a peça para Pronto (a impressora é cadastrada sozinha). As outras vão para Ideias a imprimir.
   - Importar de novo não duplica.
 
 ### Novo: usuários, PDV e encomendas de revenda (/vendas)
