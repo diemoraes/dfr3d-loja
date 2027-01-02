@@ -36,7 +36,10 @@ window.ProdutoForm = (() => {
           <div class="campo"><label for="p-cat">Categoria</label><input id="p-cat" value="${esc(p.categoria)}" placeholder="Ex.: Decoração"></div>
           <div class="campo"><label for="p-prazo">Dias p/ produzir</label><input id="p-prazo" type="number" min="0" value="${p.prazo_dias}"></div>
         </div>
-        <div class="campo"><label for="p-revenda">Preço de revenda (R$) <span class="suave">(opcional — só produtos com esse preço aparecem para a revenda)</span></label><input id="p-revenda" inputmode="decimal" value="${reaisTexto(p.preco_revenda_cents)}" placeholder="Ex.: 40,00">
+        <div class="campo">${canais
+          ? `<label for="p-revenda">Preço de revenda (R$) <span class="suave">(opcional — só produtos com esse preço aparecem para a revenda)</span></label>`
+          : '<label for="p-revenda">Valor de revenda (R$) <span class="suave">— o que fica para a loja em cada venda</span></label>'}<input id="p-revenda" inputmode="decimal" value="${reaisTexto(p.preco_revenda_cents)}" placeholder="Ex.: 40,00" ${!canais && novo ? 'required' : ''}>
+          <div class="ajuda" id="rev-info"></div>
           <div class="ajuda">Com opções de preço diferente, vale para a opção mais barata e as outras seguem a mesma proporção.</div></div>
         <div class="campo"><label for="p-desc">Descrição</label><textarea id="p-desc">${esc(p.descricao)}</textarea></div>
         <div class="campo"><label>Cores <span class="suave">(toque para marcar as que existem; o cliente escolhe uma · nenhuma marcada = sem escolha de cor)</span></label>
@@ -111,6 +114,14 @@ window.ProdutoForm = (() => {
     $('#cor-add').onclick = addCor;
     $('#cor-nova').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addCor(); } };
     desenharCores();
+    // Quanto a loja recebe (revenda) e quanto sobra para quem vende, ao vivo
+    const num = (v) => { const t = String(v || '').replace(/R\$/i, '').trim(); const n = parseFloat(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t); return Number.isFinite(n) ? Math.round(n * 100) : null; };
+    const infoRev = () => {
+      const venda = num($('#p-preco').value), rev = num($('#p-revenda').value);
+      $('#rev-info').innerHTML = venda && rev !== null
+        ? `Vende por <b>${brl(venda)}</b> · loja recebe <b>${brl(rev)}</b> · <b class="${venda - rev < 0 ? 'vermelho' : ''}">fica com você ${brl(venda - rev)}</b>` : '';
+    };
+    $('#p-preco').addEventListener('input', infoRev); $('#p-revenda').addEventListener('input', infoRev); infoRev();
     const catCampo = CategoriaCampo.montar($('#p-cat'), categorias());
     $('#add-var').onclick = () => { $('#variacoes').insertAdjacentHTML('beforeend', linhaVariacao('', '')); $('#variacoes .var:last-child input').focus(); };
     $('#add-pers').onclick = () => { $('#pers-campos').insertAdjacentHTML('beforeend', linhaPers({ rotulo: '', max: 20, obrigatorio: true })); $('#pers-campos .pers:last-child input').focus(); };

@@ -102,6 +102,9 @@
     return v ? v.preco_cents : p.preco_cents;
   };
 
+  /** Valor de revenda (o que fica para a loja) do produto/opção; null = ainda não definido. */
+  const repasseDe = (p, variacao) => { const v = p.variacoes.find((x) => x.nome === variacao); return (v ? v.preco_revenda_cents : p.preco_revenda_cents) ?? null; };
+
   function gradeHtml(lista, modo) {
     if (!lista.length) return `<div class="caixa vazio"><p class="suave">${modo === 'revenda' ? 'Nenhum produto com preço de revenda ainda. Peça para os sócios cadastrarem.' : 'Nenhum produto encontrado.'}</p></div>`;
     return lista.map((p) => {
@@ -109,9 +112,10 @@
       const preco = usaRevenda(modo)
         ? `<strong>${brl(p.preco_revenda_cents)}</strong><div class="suave" style="font-size:.78rem">loja ${brl(p.preco_original_cents)}</div>`
         : `<strong>${p.variacoes.length ? 'a partir de ' : ''}${brl(p.preco_cents)}</strong>${p.promo_pct ? ` <span class="suave" style="font-size:.78rem">-${p.promo_pct}%</span>` : ''}`;
+      const rep = modo === 'pdv' && me.papel === 'vendedora' ? (p.preco_revenda_cents === null ? '<div class="suave" style="font-size:.78rem">sem valor de revenda</div>' : `<div class="suave" style="font-size:.78rem">loja ${brl(p.preco_revenda_cents)} · fica ${brl(p.preco_cents - p.preco_revenda_cents)}</div>`) : '';
       const estoque = modo === 'pdv' && !p.sob_demanda ? `<div class="suave" style="font-size:.78rem">${p.estoque > 0 ? `${p.estoque} em estoque` : '📦 Esgotado · vira encomenda'}</div>` : '';
       return `<button type="button" class="card-pdv ${esgotado ? 'esgotado' : ''}" data-produto="${p.id}">
-        <div class="mini-foto">${foto(p.imagens[0])}</div><div class="nome">${esc(p.nome)}</div>${preco}${estoque}</button>`;
+        <div class="mini-foto">${foto(p.imagens[0])}</div><div class="nome">${esc(p.nome)}</div>${preco}${rep}${estoque}</button>`;
     }).join('');
   }
 
@@ -140,7 +144,7 @@
     const base = { produto_id: p.id, nome: p.nome, imagem: p.imagens[0] || '', variacao: '', cor: '', personalizacoes: [], quantidade: 1,
       prazo_dias: p.prazo_dias || 0, ...(modo === 'pdv' && !p.disponivel ? { encomenda: true } : {}) };
     if (!p.variacoes.length && !p.cores.length && !campos.length) {
-      adicionar(modo, { ...base, preco_cents: precoDe(p, modo, ''), preco_sugerido_cents: precoDe(p, modo, ''), preco_loja_cents: p.preco_original_cents });
+      adicionar(modo, { ...base, preco_cents: precoDe(p, modo, ''), preco_sugerido_cents: precoDe(p, modo, ''), repasse_cents: repasseDe(p, ''), preco_loja_cents: p.preco_original_cents });
       toast(`+1 ${p.nome}`);
       return aoMudar();
     }
@@ -159,7 +163,7 @@
       adicionar(modo, { ...base, variacao, cor: $('#op-cor')?.value || '',
         personalizacoes: campos.map((c, i) => ({ rotulo: c.rotulo, valor: $('#op-pers-' + i).value.trim() })),
         quantidade: Math.max(1, Math.floor(Number($('#op-qtd').value) || 1)),
-        preco_cents: precoDe(p, modo, variacao), preco_sugerido_cents: precoDe(p, modo, variacao),
+        preco_cents: precoDe(p, modo, variacao), preco_sugerido_cents: precoDe(p, modo, variacao), repasse_cents: repasseDe(p, variacao),
         preco_loja_cents: p.variacoes.find((v) => v.nome === variacao)?.preco_original_cents ?? p.preco_original_cents });
       fecharGaveta(); aoMudar();
     };
@@ -347,7 +351,13 @@
       $('#totais-pdv').innerHTML = `${desc || descontoCupom ? `<div class="linha"><span>Subtotal</span><span>${brl(sub)}</span></div>` : ''}
         ${descontoCupom ? `<div class="linha desconto"><span>Cupom ${esc(cupomPdv)}</span><span>- ${brl(descontoCupom)}</span></div>` : ''}
         ${desc ? `<div class="linha desconto"><span>Desconto</span><span>- ${brl(desc)}</span></div>` : ''}
-        <div class="linha total"><span>Total</span><span>${brl(Math.max(sub - descontoCupom - desc, 0))}</span></div>`;
+        <div class="linha total"><span>Total</span><span>${brl(Math.max(sub - descontoCupom - desc, 0))}</span></div>${(() => {
+          if (me.papel !== 'vendedora' || !carrinho.pdv.length) return '';
+          const itens = carrinho.pdv, falta = itens.some((i) => i.repasse_cents === null || i.repasse_cents === undefined);
+          const rep = itens.reduce((s, i) => s + (i.repasse_cents || 0) * i.quantidade, 0);
+          return `<div class="linha"><span>Repasse à loja</span><span>${falta ? 'incompleto' : brl(rep)}</span></div>
+            <div class="linha"><span><b>Fica com você</b></span><span><b>${falta ? '—' : brl(sub - rep)}</b></span></div>`;
+        })()}`;
       atualizarSaldo(Math.max(sub - descontoCupom - desc, 0));
       barraVenda(c, 'pdv', '#form-pdv');
     };
