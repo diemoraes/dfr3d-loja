@@ -35,6 +35,8 @@ window.Producao = (() => {
   function cartaoHtml(c, esc) {
     const imp = nomeImpressora(c.impressora_id);
     return `<article class="cartao-prod" draggable="true" data-cartao="${c.id}" ${visivel(c) ? '' : 'hidden'}>
+      ${c.coluna === 'prioridade' ? `<div class="ordem-prod"><span class="posicao" title="Posição na linha de produção">${c.ordem}º</span>
+        <label>Prioridade <input type="number" min="1" max="9999" inputmode="numeric" data-prioridade="${c.id}" value="${c.prioridade_ordem ?? ''}" placeholder="auto" title="Número da prioridade (1 = primeiro). Vazio: segue a ordem de chegada." aria-label="Prioridade de ${esc(c.titulo)}"></label></div>` : ''}
       <div class="titulo">${esc(c.titulo)}</div>
       <div class="etiquetas-prod">
         ${c.quantidade > 1 ? `<span>${c.quantidade}×</span>` : ''}${c.cor ? `<span>🎨 ${esc(c.cor)}</span>` : ''}${c.ams ? '<span>AMS</span>' : ''}
@@ -59,7 +61,7 @@ window.Producao = (() => {
           <div class="lista-prod" data-lista="${k}">${lista.map((c) => cartaoHtml(c, esc)).join('')}</div>
           <button type="button" class="link-btn" data-novo="${k}">+ Adicionar peça</button></section>`;
       }).join('')}</div>
-      <p class="ajuda">Arraste os cartões entre as colunas. Ao chegar em <b>Pronto</b>, os insumos da peça saem do estoque (e voltam se ela sair de lá).</p>`;
+      <p class="ajuda"><b>Linha de produção:</b> as peças vendidas entram por ordem de chegada (a encomenda mais antiga é a 1ª). Para furar a fila, digite um número em <b>Prioridade</b> (1 = primeiro); as outras seguem depois. Arraste os cartões entre as colunas. Ao chegar em <b>Pronto</b>, os insumos da peça saem do estoque (e voltam se ela sair de lá).</p>`;
 
     const filtrar = () => {
       el.querySelectorAll('[data-cartao]').forEach((n) => { n.hidden = !visivel(dados.cartoes.find((c) => c.id === Number(n.dataset.cartao))); });
@@ -70,12 +72,20 @@ window.Producao = (() => {
     el.querySelector('#f-cat').onchange = (e) => { filtro.categoria = e.target.value; filtrar(); };
     const bImp = el.querySelector('#importar'); if (bImp) bImp.onclick = importar;
     el.onclick = (e) => {
+      if (e.target.closest('.ordem-prod')) return; // mexer na prioridade não abre o cartão
       const conc = e.target.closest('[data-concluir]');
       if (conc) return concluir(dados.cartoes.find((x) => x.id === Number(conc.dataset.concluir)));
       const novo = e.target.closest('[data-novo]');
       if (novo) return editarCartao({ coluna: novo.dataset.novo });
       const c = e.target.closest('[data-cartao]');
       if (c) editarCartao(dados.cartoes.find((x) => x.id === Number(c.dataset.cartao)));
+    };
+
+    el.onchange = async (e) => {
+      const campo = e.target.closest('[data-prioridade]'); if (!campo) return;
+      try { await ctx.api(`/api/admin/producao/cartoes/${campo.dataset.prioridade}`, { method: 'PUT', body: { prioridade_ordem: campo.value } }); }
+      catch (err) { ctx.toast(err.message); }
+      recarregar();
     };
 
     // Arrastar e soltar (HTML5). No celular, mude a coluna dentro do cartão.

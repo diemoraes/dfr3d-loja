@@ -363,6 +363,7 @@ adicionarColuna('producao_cartoes', 'ams', 'INTEGER DEFAULT 0');
 adicionarColuna('producao_cartoes', 'tempo_min', 'INTEGER');
 adicionarColuna('insumos', 'custo_cents', 'INTEGER');
 adicionarColuna('producao_cartoes', 'concluido_em', 'TEXT');            // quando chegou em Pronto
+adicionarColuna('producao_cartoes', 'prioridade_ordem', 'INTEGER');     // Linha de produção: nº de prioridade definido à mão (vazio = por ordem de chegada)
 adicionarColuna('producao_cartoes', 'custo_cents', 'INTEGER');          // custo do material ao concluir
 adicionarColuna('producao_cartoes', 'imprimindo_desde', 'TEXT');        // quando entrou em Imprimindo (tempo que falta)
 adicionarColuna('pedidos', 'insumos_usados', "TEXT DEFAULT '[]'");
@@ -435,6 +436,7 @@ if (ehMysql) {
   adicionarColunaMysql('produtos', 'estoque_grade', 'TEXT');
   adicionarColunaMysql('produtos', 'makerworld_url', 'TEXT');
   adicionarColunaMysql('produtos', 'caracteristicas', 'TEXT');
+  adicionarColunaMysql('producao_cartoes', 'prioridade_ordem', 'INT NULL');
   adicionarColunaMysql('producao_cartoes', 'destino_chave', "VARCHAR(200) NOT NULL DEFAULT ''");
   adicionarColunaMysql('pedidos', 'repasse_cents', 'INT NULL');                         // venda da vendedora: repasse à loja
   adicionarColunaMysql('producao_cartoes', 'destino', "VARCHAR(20) NOT NULL DEFAULT ''"); // Concluir: estoque | novo | pedido | nenhum

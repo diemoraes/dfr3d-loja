@@ -212,8 +212,7 @@ export function rotasVendas(r) {
     const encomendados = itensPedido.filter((i) => i.encomenda);
     let prazo = null;
     if (encomendados.length) {
-      exigir(cliente, 'Venda com encomenda: escolha ou cadastre o cliente, para avisar quando ficar pronto.');
-      exigir(cliente.telefone || cliente.email, 'O cliente precisa ter WhatsApp ou e-mail para ser avisado.');
+      exigir(cliente, 'Venda com encomenda: escolha ou cadastre o cliente (só o nome já basta).');
       const padrao = Math.max(1, ...itens.filter((i) => i.encomenda).map((i) => i.produto.prazo_dias || 0));
       prazo = Math.min(Math.max(Math.floor(Number(b.prazo_dias) || padrao), 1), 120);
     }

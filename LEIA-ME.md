@@ -36,7 +36,7 @@ Loja virtual em Node.js com vitrine, carrinho, Mercado Pago (Pix com desconto, c
   - **Outros insumos por peça:** argola do chaveiro, tag NFC etc., com os atalhos **+ Argola** e **+ NFC**. A quantidade é por peça (× quantidade do cartão) e sai do estoque em Pronto.
   - **⚠️ Perdas:** no cartão, registre a impressão que falhou (peças, até quantos % imprimiu, motivo e impressora).
     O filamento gasto sai do estoque e o custo da perda é calculado. "Desfazer" apaga a perda e devolve o filamento.
-- **🔥 Prioridade (vendido):** coluna antes de "Ideias a imprimir", só para peças já vendidas. Entram nela:
+- **🔥 Linha de produção:** coluna antes de "Ideias a imprimir", só para peças já vendidas. Entram nela:
   - as encomendas do PDV e os pedidos/encomendas de revenda enviados à produção;
   - as **vendas do Mercado Livre sem peça pronta**: produto "feito sob demanda" ligado ao anúncio, ou estoque menor que a venda (entra só o que falta).
 - **Enviar para a produção:** botão no pedido (loja ou PDV) e na encomenda de revenda. Ele cria um cartão na Prioridade para cada item.
@@ -89,7 +89,7 @@ Loja virtual em Node.js com vitrine, carrinho, Mercado Pago (Pix com desconto, c
   - **📦 Encomendar (não tem agora, mas o cliente já pagou):** marque "Encomendar" no item do carrinho. Produto esgotado já entra marcado.
     - O cliente é obrigatório (para avisar) e o prazo vem do "Dias p/ produzir" do produto (dá para mudar).
     - A venda fica **paga** e **Em produção**. O que tinha sai na hora; o encomendado não mexe no estoque.
-    - Cada item encomendado vira um cartão na coluna **🔥 Prioridade (vendido)** do quadro de produção.
+    - Cada item encomendado vira um cartão na coluna **🔥 Linha de produção** do quadro de produção.
     - Quando todas as peças ficam **Prontas** no quadro, a venda vira **Pronto para retirada** sozinha (com e-mail para o cliente, se tiver).
     - **✅ A entregar** (no PDV e em painel → Encomendas): por item, quantas foram entregues, quantas estão prontas e quantas faltam.
       A entrega pode ser parcial (2 de 5) e fica registrado quando e quem entregou. Quando tudo sai, a venda vira **Entregue**.

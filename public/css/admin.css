@@ -233,8 +233,10 @@ tbody tr:hover { background: var(--painel); }
   .admin aside { min-width: 0; overflow-x: hidden; overflow-y: auto; transition: padding .25s ease; }
   .menu-topo { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: 1.2rem; }
   .menu-topo img { margin: .3rem 0 !important; }
-  .menu-toggle { flex: none; display: grid; place-items: center; width: 38px; height: 38px; background: none; border: 0; border-radius: 10px; color: var(--suave); cursor: pointer; transition: background .15s, color .15s; }
+  .menu-toggle { flex: none; display: grid; place-items: center; width: 46px; height: 46px; background: none; border: 0; border-radius: 10px; color: var(--suave); cursor: pointer; transition: background .15s, color .15s; }
+  .menu-toggle svg { width: 28px; height: 28px; stroke-width: 1.7; }
   .menu-toggle:hover { background: var(--painel); color: #fff; }
+  .admin.menu-oculto .menu-toggle { width: 100%; height: 2.9rem; }
   .admin.menu-oculto { grid-template-columns: 72px 1fr; }
   .admin.menu-oculto aside { padding: .8rem .55rem; align-items: stretch; }
   .admin.menu-oculto .menu-topo { justify-content: center; }
@@ -308,3 +310,16 @@ div.card-pdv { cursor: default; }
 .filtro-entrega .acoes-filtro { display: flex; gap: .4rem; }
 
 @media (max-width: 800px) { .pagina-vendas .admin aside .ico { font-size: 1rem; } }
+
+/* Encomendas: abas de status */
+.chips-enc { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 1rem; }
+.chip-enc { display: inline-flex; align-items: center; gap: .45rem; background: var(--grafite); color: var(--suave); border: 1px solid var(--linha); border-radius: 999px; padding: .5rem .95rem; font: inherit; font-size: .9rem; cursor: pointer; transition: background .15s, color .15s, border-color .15s; }
+.chip-enc:hover { color: #fff; border-color: #fff; }
+.chip-enc.ativo { background: var(--vermelho); border-color: var(--vermelho); color: #fff; font-weight: 600; }
+.chip-enc .n { background: rgba(255,255,255,.14); border-radius: 999px; padding: 0 .5rem; font-size: .78rem; font-weight: 700; }
+
+/* Linha de produção: posição e prioridade */
+.ordem-prod { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .4rem; }
+.ordem-prod .posicao { background: var(--vermelho); color: #fff; font-weight: 700; font-size: .8rem; border-radius: 999px; min-width: 2rem; text-align: center; padding: .1rem .55rem; }
+.ordem-prod label { display: flex; align-items: center; gap: .35rem; font-size: .75rem; color: var(--suave); margin: 0; }
+.ordem-prod input { width: 4.2rem; padding: .2rem .4rem; font-size: .85rem; text-align: center; }

@@ -40,8 +40,7 @@
       <aside>
         <img src="/img/logo-transparente.png" alt="DFR 3D">
         <button data-aba="pdv">🧾 PDV</button>
-        ${vendedora ? '<button data-aba="revenda">📦 Encomendas</button>' : ''}
-        <button data-aba="entregar">✅ A entregar <span class="badge" id="b-entregar" hidden></span></button>
+        <button data-aba="encomendas">📦 Encomendas <span class="badge" id="b-entregar" hidden></span></button>
         <button data-aba="producao">🗂️ Produção</button>
         <button data-aba="produtos">🏷️ Produtos</button>
         ${vendedora ? '<button data-aba="perfil">👤 Meu perfil</button>' : '<button data-aba="vendedoras">👤 Vendedoras</button>'}
@@ -55,7 +54,8 @@
     dicaInstalar();
     const pedida = location.hash.slice(1);
     contarAEntregar();
-    irPara(['pdv', 'senha', 'entregar', 'produtos', 'producao'].includes(pedida) || (['revenda', 'perfil'].includes(pedida) && vendedora) || (pedida === 'vendedoras' && !vendedora) ? pedida : (vendedora ? 'revenda' : 'pdv'));
+    const alvo = pedida === 'entregar' ? 'encomendas' : pedida; // o link antigo #entregar continua valendo
+    irPara(['pdv', 'senha', 'encomendas', 'produtos', 'producao'].includes(alvo) || (['revenda', 'perfil'].includes(alvo) && vendedora) || (alvo === 'vendedoras' && !vendedora) ? alvo : (vendedora ? 'encomendas' : 'pdv'));
   }
 
   // iPhone no Safari (ainda não instalado): ensina a "baixar como app"
@@ -94,8 +94,8 @@
 
   function irPara(nova) {
     aba = nova; history.replaceState(null, '', '#' + nova);
-    document.querySelectorAll('aside [data-aba]').forEach((b) => b.classList.toggle('ativo', b.dataset.aba === nova));
-    ({ pdv, revenda, perfil, vendedoras, produtos, producao, senha, entregar }[nova])().catch((e) => toast(e.message));
+    document.querySelectorAll('aside [data-aba]').forEach((b) => b.classList.toggle('ativo', b.dataset.aba === (nova === 'revenda' ? 'encomendas' : nova)));
+    ({ pdv, revenda, perfil, vendedoras, produtos, producao, senha, encomendas: entregar }[nova])().catch((e) => toast(e.message));
   }
 
   // ---------- Catálogo e escolha de opções (compartilhado entre PDV e revenda) ----------
@@ -537,7 +537,7 @@
       if (!carrinho.pdv.length) return toast('Adicione pelo menos um produto.');
       if (!formaPdv) return toast('Escolha a forma de pagamento.');
       const temEncomenda = carrinho.pdv.some((i) => i.encomenda);
-      if (temEncomenda && !clientePdv) return toast('Venda com encomenda: escolha ou cadastre o cliente (para avisar quando ficar pronto).');
+      if (temEncomenda && !clientePdv) return toast('Venda com encomenda: escolha ou cadastre o cliente (só o nome já basta).');
       const comSinal = temEncomenda && sinalAtivo;
       const sinal = comSinal ? centavos($('#pdv-sinal').value) : null;
       if (comSinal && !(sinal >= 1 && sinal < ultimoTotal)) return toast(`O sinal precisa ser maior que zero e menor que ${brl(ultimoTotal)}.`);
@@ -549,8 +549,8 @@
         const r = await api('/api/vendas/pdv', { method: 'POST', body: { itens: carrinho.pdv.map(paraApi), forma_pagamento: formaPdv, desconto_cents: desconto, kit: kit.valor(), cupom: cupomPdv,
           cliente_id: clientePdv?.id || null, observacoes: $('#pdv-obs').value, prazo_dias: temEncomenda ? $('#pdv-prazo').value : undefined, sinal_cents: comSinal ? sinal : undefined } });
         carrinho.pdv = []; formaPdv = ''; cupomPdv = ''; descontoCupom = 0; clientePdv = null; sinalAtivo = false;
-        toast(r.saldo_cents ? `Venda ${r.codigo}: sinal de ${brl(r.pago_cents)} recebido. Falta ${brl(r.saldo_cents)} na retirada (em “A entregar”).`
-          : r.encomenda ? `Venda ${r.codigo} registrada. Encomenda na produção (prazo ${r.prazo_dias} dia(s)). Acompanhe em “A entregar”.` : `Venda ${r.codigo} registrada: ${brl(r.total_cents)}`);
+        toast(r.saldo_cents ? `Venda ${r.codigo}: sinal de ${brl(r.pago_cents)} recebido. Falta ${brl(r.saldo_cents)} na retirada (em “Encomendas”).`
+          : r.encomenda ? `Venda ${r.codigo} registrada. Encomenda na produção (prazo ${r.prazo_dias} dia(s)). Acompanhe em “Encomendas”.` : `Venda ${r.codigo} registrada: ${brl(r.total_cents)}`);
         pdv();
       } catch (err) { toast(err.message); botao.disabled = false; }
     };
@@ -560,10 +560,10 @@
   async function revenda() {
     const c = $('#conteudo');
     c.innerHTML = '<p class="carregando">Carregando…</p>';
-    const [lista, historico] = await Promise.all([api('/api/vendas/catalogo'), api('/api/vendas/revenda')]);
+    const lista = await api('/api/vendas/catalogo');
     catalogo = lista.filter((p) => p.preco_revenda_cents !== null);
     c.innerHTML = `
-      <div class="cabecalho"><h1>Encomendas</h1><input id="busca" type="search" placeholder="Buscar produto" style="width:260px" autocomplete="off"></div>
+      <div class="cabecalho"><h1>Nova encomenda</h1><div style="display:flex;gap:.6rem;flex-wrap:wrap"><button type="button" class="btn contorno" id="voltar-enc"><span>← Minhas encomendas</span></button><input id="busca" type="search" placeholder="Buscar produto" style="width:260px" autocomplete="off"></div></div>
       <p class="ajuda" style="margin-top:-.8rem">Escolha o que você quer encomendar. O preço mostrado já é o seu preço de revenda.</p>
       <div class="pdv">
         <div class="grade-pdv" id="grade"></div>
@@ -574,17 +574,9 @@
           <div class="campo"><label for="rev-obs">Observações <span class="suave">(personalização, prazo, etc.)</span></label><textarea id="rev-obs" style="min-height:70px"></textarea></div>
           <button class="btn bloco" id="enviar-rev"><span>Enviar encomenda</span></button>
         </form>
-      </div>
-      <h2 style="margin-top:2rem">Histórico</h2>
-      ${historico.pedidos.length ? historico.pedidos.map((r) => `<div class="caixa" style="padding:1rem 1.2rem">
-        <div style="display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;align-items:center">
-          <div><strong>${esc(r.codigo)}</strong> <span class="suave" style="font-size:.85rem">· ${data(r.criado_em)}</span></div>
-          <span class="status-pedido st-${r.status}">${esc(r.status_nome)}</span></div>
-        <div style="margin:.6rem 0;font-size:.92rem">${r.itens.map((i) => `<div>${i.quantidade}× ${esc(i.nome)}${detalhe(i)} <span class="suave">— ${brl(i.preco_cents * i.quantidade)}</span></div>`).join('')}</div>
-        <div style="display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap"><span class="suave" style="font-size:.85rem">${r.observacoes ? 'Obs.: ' + esc(r.observacoes) : ''}</span><strong>Total: ${brl(r.total_cents)}</strong></div>
-        ${r.resposta ? `<div class="aviso" style="margin:.8rem 0 0">💬 <b>Loja:</b> ${esc(r.resposta)}</div>` : ''}
-      </div>`).join('') : '<div class="caixa vazio"><p class="suave">Você ainda não fez encomendas.</p></div>'}`;
+      </div>`;
 
+    $('#voltar-enc').onclick = () => irPara('encomendas');
     const atualizar = () => {
       $('#itens-rev').innerHTML = itensCarrinhoHtml('revenda');
       const loja = carrinho.revenda.reduce((s, i) => s + (i.preco_loja_cents || 0) * i.quantidade, 0);
@@ -603,8 +595,8 @@
       try {
         const r = await api('/api/vendas/revenda', { method: 'POST', body: { itens: carrinho.revenda.map(paraApi), observacoes: $('#rev-obs').value } });
         carrinho.revenda = [];
-        toast(`Encomenda ${r.codigo} enviada! Acompanhe o status aqui.`);
-        revenda();
+        toast(`Encomenda ${r.codigo} enviada! Acompanhe o status em “Encomendas”.`);
+        irPara('encomendas');
       } catch (err) { toast(err.message); botao.disabled = false; }
     };
   }
@@ -613,7 +605,7 @@
   function caixaEncomenda() {
     const box = $('#encomenda-pdv'); if (!box) return;
     const encomendas = carrinho.pdv.filter((i) => i.encomenda);
-    $('#cliente-obrig').textContent = encomendas.length ? '(obrigatório: tem encomenda)' : '(opcional)';
+    $('#cliente-obrig').textContent = encomendas.length ? '(obrigatório só o nome: tem encomenda)' : '(opcional)';
     if (!encomendas.length) { box.innerHTML = ''; sinalAtivo = false; return; }
     const pecas = encomendas.reduce((n, i) => n + i.quantidade, 0);
     const padrao = Math.max(1, ...encomendas.map((i) => i.prazo_dias || 0));
@@ -625,7 +617,7 @@
             <button type="button" class="btn pequeno ${sinalAtivo ? '' : 'contorno'}" data-modo="sinal"><span>Sinal</span></button></div>
           <div id="sinal-box" ${sinalAtivo ? '' : 'hidden'} style="margin-top:.5rem"><div class="copiar"><input id="pdv-sinal" inputmode="decimal" placeholder="Valor do sinal (R$)">
             <button type="button" class="btn pequeno contorno" id="sinal-50"><span>50%</span></button></div><div class="ajuda" id="saldo-pdv"></div></div></div>` : ''}
-        <div class="ajuda">As peças vão para a produção e, quando ficarem prontas, aparecem em “✅ A entregar”${me.papel !== 'vendedora' ? '. Com sinal, o saldo é recebido lá, antes da entrega final' : ''}.</div></div>`;
+        <div class="ajuda">As peças vão para a produção e, quando ficarem prontas, aparecem em “📦 Encomendas”${me.papel !== 'vendedora' ? '. Com sinal, o saldo é recebido lá, antes da entrega final' : ''}.</div></div>`;
       $('#modo-pag')?.addEventListener('click', (e) => {
         const b = e.target.closest('[data-modo]'); if (!b) return;
         sinalAtivo = b.dataset.modo === 'sinal';
@@ -650,15 +642,28 @@
     } catch { return []; }
   }
 
+  /** Card de uma encomenda da revenda (a vendedora pediu para a loja). */
+  const cartaoRevenda = (r) => `<div class="caixa" style="padding:1rem 1.2rem">
+        <div style="display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;align-items:center">
+          <div><strong>${esc(r.codigo)}</strong> <span class="suave" style="font-size:.85rem">· ${data(r.criado_em)}</span></div>
+          <span class="status-pedido st-${r.status}">${esc(r.status_nome)}</span></div>
+        <div style="margin:.6rem 0;font-size:.92rem">${r.itens.map((i) => `<div>${i.quantidade}× ${esc(i.nome)}${detalhe(i)} <span class="suave">— ${brl(i.preco_cents * i.quantidade)}</span></div>`).join('')}</div>
+        <div style="display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap"><span class="suave" style="font-size:.85rem">${r.observacoes ? 'Obs.: ' + esc(r.observacoes) : ''}</span><strong>Total: ${brl(r.total_cents)}</strong></div>
+        ${r.resposta ? `<div class="aviso" style="margin:.8rem 0 0">💬 <b>Loja:</b> ${esc(r.resposta)}</div>` : ''}
+      </div>`;
+
   const filtroEntrega = { status: 'abertas', de: '', ate: '', busca: '' };
-  const STATUS_FILTRO = { abertas: 'Em aberto (produção + prontas)', em_producao: 'Em produção', pronto_retirada: 'Prontas para retirar', atrasadas: 'Atrasadas', entregue: 'Entregues', cancelado: 'Canceladas', todas: 'Todas' };
+  const GRUPO_PDV = { em_producao: 'andamento', pronto_retirada: 'pronto', entregue: 'entregue', cancelado: 'cancelado' };
+  const GRUPO_REVENDA = { pendente: 'solicitado', em_preparacao: 'andamento', entregue: 'entregue', recusada: 'cancelado' };
+  const STATUS_FILTRO = { abertas: 'Em aberto', solicitado: '📝 Solicitado', andamento: '🛠️ Em andamento', pronto: '📦 Pronto p/ retirar', atrasadas: '⏰ Atrasadas', entregue: '✔ Entregue', cancelado: '✖ Cancelado / recusado', todas: 'Todas' };
 
   async function entregar() {
     const c = $('#conteudo');
     c.innerHTML = '<p class="carregando">Carregando…</p>';
-    const badge = await contarAEntregar(); // mantém o selo do menu (sempre as em aberto)
-    const usaFiltro = filtroEntrega.status !== 'abertas' || filtroEntrega.de || filtroEntrega.ate || filtroEntrega.busca;
-    const lista = usaFiltro ? await api(`/api/vendas/a-entregar?${new URLSearchParams(Object.entries(filtroEntrega).filter(([, x]) => x))}`) : badge;
+    const vendedora = me.papel === 'vendedora';
+    const usaFiltro = filtroEntrega.de || filtroEntrega.ate || filtroEntrega.busca;
+    const params = new URLSearchParams({ status: 'todas', ...Object.fromEntries(['de', 'ate', 'busca'].filter((k) => filtroEntrega[k]).map((k) => [k, filtroEntrega[k]])) });
+    const [, lista, pedidosRevenda] = await Promise.all([contarAEntregar(), api(`/api/vendas/a-entregar?${params}`), vendedora ? api('/api/vendas/revenda').then((r) => r.pedidos) : []]);
     const emAberto = (p) => ['em_producao', 'pronto_retirada'].includes(p.status);
     const socio = me.papel === 'socio';
     const dataBr = (d) => (d ? d.split('-').reverse().join('/') : '');
@@ -669,17 +674,27 @@
         : `Olá ${p.cliente_nome.split(' ')[0]}! Aqui é da DFR 3D, sobre a sua encomenda ${p.codigo}.`;
       return d ? `https://wa.me/${d.length <= 11 ? '55' + d : d}?text=${encodeURIComponent(txt)}` : '';
     };
-    c.innerHTML = `<div class="cabecalho"><h1>A entregar</h1></div>
-      <p class="ajuda" style="margin-top:-.8rem">Vendas do balcão já pagas com peças encomendadas. Quando a produção termina todas as peças, a venda passa sozinha para <b>Pronto para retirada</b>.</p>
+    // Junta as encomendas do balcão (PDV) com as da revenda e classifica cada uma num status
+    const termo = semAcento(filtroEntrega.busca);
+    const revenda = pedidosRevenda.filter((r) => (!filtroEntrega.de || r.criado_em.slice(0, 10) >= filtroEntrega.de) && (!filtroEntrega.ate || r.criado_em.slice(0, 10) <= filtroEntrega.ate)
+      && (!termo || semAcento(`${r.codigo} ${r.itens.map((i) => i.nome).join(' ')}`).includes(termo)));
+    const todas = [...lista.map((p) => ({ tipo: 'pdv', p, grupo: GRUPO_PDV[p.status] || 'andamento', em: p.criado_em, atrasado: Boolean(p.status === 'em_producao' && p.previsto && p.previsto < hoje) })),
+      ...revenda.map((r) => ({ tipo: 'rev', r, grupo: GRUPO_REVENDA[r.status] || 'solicitado', em: r.criado_em }))].sort((a, b) => String(b.em).localeCompare(String(a.em)));
+    const combina = (it, st) => (st === 'todas' ? true : st === 'abertas' ? ['solicitado', 'andamento', 'pronto'].includes(it.grupo) : st === 'atrasadas' ? Boolean(it.atrasado) : it.grupo === st);
+    const visiveis = todas.filter((it) => combina(it, filtroEntrega.status));
+    c.innerHTML = `<div class="cabecalho"><h1>Encomendas</h1>${vendedora ? '<button type="button" class="btn" id="nova-enc"><span>+ Nova encomenda</span></button>' : ''}</div>
+      <p class="ajuda" style="margin-top:-.8rem">Acompanhe cada encomenda: solicitada, em andamento (na produção), pronta para retirar ou entregue. Quando a produção termina todas as peças, a venda passa sozinha para <b>Pronto p/ retirar</b>.</p>
+      <div class="chips-enc" role="group" aria-label="Filtrar por status">${Object.entries(STATUS_FILTRO).filter(([k]) => k !== 'solicitado' || vendedora).map(([k, t]) => `<button type="button" class="chip-enc ${k === filtroEntrega.status ? 'ativo' : ''}" data-chip="${k}">${t} <span class="n">${todas.filter((it) => combina(it, k)).length}</span></button>`).join('')}</div>
       <form class="caixa filtro-entrega" id="filtro-entrega">
-        <div class="campo"><label for="fe-status">Status</label><select id="fe-status">${Object.entries(STATUS_FILTRO).map(([k, t]) => `<option value="${k}" ${k === filtroEntrega.status ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-        <div class="campo"><label for="fe-de">Vendida de</label><input id="fe-de" type="date" value="${filtroEntrega.de}"></div>
+        <div class="campo"><label for="fe-de">Pedida de</label><input id="fe-de" type="date" value="${filtroEntrega.de}"></div>
         <div class="campo"><label for="fe-ate">até</label><input id="fe-ate" type="date" value="${filtroEntrega.ate}"></div>
         <div class="campo"><label for="fe-busca">Cliente, código ou produto</label><input id="fe-busca" type="search" value="${esc(filtroEntrega.busca)}" placeholder="Buscar…"></div>
         <div class="acoes-filtro"><button class="btn pequeno" type="submit"><span>Filtrar</span></button>${usaFiltro ? '<button class="btn pequeno contorno" type="button" id="fe-limpar"><span>Limpar</span></button>' : ''}</div>
       </form>
-      <p class="suave" style="font-size:.85rem">${lista.length} encomenda(s) · ${esc(STATUS_FILTRO[filtroEntrega.status])}</p>
-      ${lista.length ? lista.map((p) => {
+      <p class="suave" style="font-size:.85rem">${visiveis.length} encomenda(s) · ${esc(STATUS_FILTRO[filtroEntrega.status])}</p>
+      ${visiveis.length ? visiveis.map((it) => {
+        if (it.tipo === 'rev') return cartaoRevenda(it.r);
+        const p = it.p;
         const atrasado = p.status === 'em_producao' && p.previsto && p.previsto < hoje;
         const link = zap(p);
         const itemHtml = (i) => {
@@ -723,14 +738,15 @@
             ${p.status === 'em_producao' && socio ? `<button type="button" class="btn pequeno contorno" data-pronto="${p.id}"><span>Marcar tudo como pronto</span></button>` : ''}
             ${link ? `<a class="btn pequeno contorno" href="${link}" target="_blank" rel="noopener"><span>${p.status === 'pronto_retirada' || prontasTotal ? '💬 Avisar que está pronto' : '💬 WhatsApp'}</span></a>` : ''}
           </div></div>`;
-      }).join('') : `<div class="caixa vazio"><p class="suave">${usaFiltro ? 'Nenhuma encomenda com esse filtro.' : 'Nada para entregar. As vendas com itens encomendados aparecem aqui.'}</p></div>`}`;
+      }).join('') : `<div class="caixa vazio"><p class="suave">${usaFiltro || filtroEntrega.status !== 'abertas' ? 'Nenhuma encomenda com esse filtro.' : 'Nenhuma encomenda em aberto. As vendas com itens encomendados aparecem aqui.'}</p></div>`}`;
     $('#filtro-entrega').onsubmit = (e) => {
       e.preventDefault();
-      Object.assign(filtroEntrega, { status: $('#fe-status').value, de: $('#fe-de').value, ate: $('#fe-ate').value, busca: $('#fe-busca').value.trim() });
+      Object.assign(filtroEntrega, { de: $('#fe-de').value, ate: $('#fe-ate').value, busca: $('#fe-busca').value.trim() });
       entregar();
     };
-    $('#fe-status').onchange = () => $('#filtro-entrega').requestSubmit();
-    $('#fe-limpar')?.addEventListener('click', () => { Object.assign(filtroEntrega, { status: 'abertas', de: '', ate: '', busca: '' }); entregar(); });
+    c.querySelectorAll('[data-chip]').forEach((b) => b.onclick = () => { filtroEntrega.status = b.dataset.chip; entregar(); });
+    $('#nova-enc')?.addEventListener('click', () => irPara('revenda'));
+    $('#fe-limpar')?.addEventListener('click', () => { Object.assign(filtroEntrega, { de: '', ate: '', busca: '' }); entregar(); });
     const registrar = async (id, itens, botao) => {
       botao.disabled = true;
       try {

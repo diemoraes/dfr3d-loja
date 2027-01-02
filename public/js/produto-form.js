@@ -11,9 +11,14 @@ window.ProdutoForm = (() => {
       <div><button type="button" class="link-btn" data-rm-pers>remover</button></div></div>`;
   }
 
+  const CARACS_PADRAO = ['Material', 'Acabamento', 'Dimensões', 'Peso', 'Uso', 'Tempo de impressão', 'Montagem', 'Cuidados'];
+  // Cada característica: escolhe um nome da lista ou "✏️ Outra…" para escrever o próprio; o valor é sempre texto livre
   function linhaCarac(c) {
-    return `<div class="carac linha-campos" style="--cols:3;align-items:end;margin-top:.5rem"><div class="campo" style="margin:0"><input name="cn" value="${esc(c.nome)}" list="sugestoes-carac" maxlength="60" placeholder="Ex.: Material"></div>
-      <div class="campo" style="margin:0"><input name="cv" value="${esc(c.valor)}" maxlength="200" placeholder="Ex.: PLA"></div><div><button type="button" class="link-btn" data-rm-carac>remover</button></div></div>`;
+    const livre = Boolean(c.nome) && !CARACS_PADRAO.includes(c.nome);
+    return `<div class="carac linha-campos" style="--cols:3;align-items:end;margin-top:.5rem">
+      <div class="campo" style="margin:0"><select name="cs" aria-label="Característica">${!c.nome ? '<option value="">Escolha…</option>' : ''}${CARACS_PADRAO.map((n) => `<option ${n === c.nome ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="__outra" ${livre ? 'selected' : ''}>✏️ Outra (escrever)…</option></select>
+        <input name="cn" value="${livre ? esc(c.nome) : ''}" maxlength="60" placeholder="Escreva o nome da característica" aria-label="Nome da característica" style="margin-top:.35rem" ${livre ? '' : 'hidden'}></div>
+      <div class="campo" style="margin:0"><input name="cv" value="${esc(c.valor)}" maxlength="200" placeholder="Ex.: PLA, 12 cm…" aria-label="Valor"></div><div><button type="button" class="link-btn" data-rm-carac>remover</button></div></div>`;
   }
 
   function linhaVariacao(nome, preco) {
@@ -50,7 +55,6 @@ window.ProdutoForm = (() => {
           <div class="copiar"><input id="p-maker" type="url" inputmode="url" autocapitalize="none" value="${esc(p.makerworld_url || '')}" placeholder="https://makerworld.com/pt/models/…">
           <a class="btn pequeno contorno" id="abrir-maker" target="_blank" rel="noopener" ${p.makerworld_url ? `href="${esc(p.makerworld_url)}"` : 'hidden'}><span>Abrir ↗</span></a></div></div>
         <div class="campo"><label>Características <span class="suave">(ficha técnica que aparece na página do produto e na lupa do PDV)</span></label>
-          <datalist id="sugestoes-carac"><option>Material</option><option>Acabamento</option><option>Dimensões</option><option>Peso</option><option>Uso</option><option>Tempo de impressão</option><option>Montagem</option><option>Cuidados</option></datalist>
           <div id="caracs">${(p.caracteristicas || []).map((c) => linhaCarac(c)).join('')}</div>
           <button type="button" class="link-btn" id="add-carac">+ adicionar característica (ex.: Material — PLA)</button></div>
         <div class="campo"><label for="p-desc">Descrição</label><textarea id="p-desc">${esc(p.descricao)}</textarea></div>
@@ -176,7 +180,13 @@ window.ProdutoForm = (() => {
     const catCampo = CategoriaCampo.montar($('#p-cat'), categorias());
     $('#add-var').onclick = () => { $('#variacoes').insertAdjacentHTML('beforeend', linhaVariacao('', '')); $('#variacoes .var:last-child input').focus(); };
     $('#add-pers').onclick = () => { $('#pers-campos').insertAdjacentHTML('beforeend', linhaPers({ rotulo: '', max: 20, obrigatorio: true })); $('#pers-campos .pers:last-child input').focus(); };
-    $('#add-carac').onclick = () => { $('#caracs').insertAdjacentHTML('beforeend', linhaCarac({ nome: '', valor: '' })); $('#caracs .carac:last-child input').focus(); };
+    $('#add-carac').onclick = () => { $('#caracs').insertAdjacentHTML('beforeend', linhaCarac({ nome: '', valor: '' })); $('#caracs .carac:last-child select').focus(); };
+    $('#caracs').onchange = (e) => {
+      const s = e.target.closest('select[name=cs]'); if (!s) return;
+      const campo = s.closest('.carac').querySelector('[name=cn]');
+      campo.hidden = s.value !== '__outra';
+      if (!campo.hidden) campo.focus();
+    };
     $('#caracs').onclick = (e) => { const b = e.target.closest('[data-rm-carac]'); if (b) b.closest('.carac').remove(); };
     $('#pers-campos').onclick = (e) => { const b = e.target.closest('[data-rm-pers]'); if (b) b.closest('.pers').remove(); };
     $('#variacoes').onclick = (e) => { const b = e.target.closest('[data-rm]'); if (b) b.closest('.var').remove(); };
@@ -218,7 +228,7 @@ window.ProdutoForm = (() => {
       if (!catCampo.valida()) return toast('Categoria nova: clique em “Criar categoria” (ou escolha uma existente).');
       const corpo = {
         nome: $('#p-nome').value, preco: $('#p-preco').value, categoria: $('#p-cat').value, prazo_dias: $('#p-prazo').value,
-        descricao: $('#p-desc').value, caracteristicas: [...document.querySelectorAll('#caracs .carac')].map((l) => ({ nome: l.querySelector('[name=cn]').value, valor: l.querySelector('[name=cv]').value })), makerworld_url: $('#p-maker').value, cores: $('#p-cores').value, estoque: $('#p-estoque').value, estoque_grade: !$('#estoque-grade').hidden ? gradeValores : undefined,
+        descricao: $('#p-desc').value, caracteristicas: [...document.querySelectorAll('#caracs .carac')].map((l) => ({ nome: l.querySelector('[name=cs]').value === '__outra' ? l.querySelector('[name=cn]').value : l.querySelector('[name=cs]').value, valor: l.querySelector('[name=cv]').value })), makerworld_url: $('#p-maker').value, cores: $('#p-cores').value, estoque: $('#p-estoque').value, estoque_grade: !$('#estoque-grade').hidden ? gradeValores : undefined,
         peso_g: $('#p-peso').value, largura_cm: $('#p-larg').value, altura_cm: $('#p-alt').value, comprimento_cm: $('#p-comp').value,
         ativo: $('#p-ativo').checked, destaque: $('#p-dest').checked,
         promo_pct: $('#p-promo').value, promo_ate: $('#p-promo-ate').value, preco_revenda: $('#p-revenda').value,

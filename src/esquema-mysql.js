@@ -254,6 +254,7 @@ export const TABELAS_MYSQL = [
     observacoes TEXT,
     repasse_cents INT NULL,
     revenda_cents INT NULL,
+    prioridade_ordem INT NULL,
     pedido_codigo ${V(40)},
     pedido_item INT NULL,
     destino VARCHAR(20) NOT NULL DEFAULT '', -- ao concluir: estoque | novo | pedido | nenhum

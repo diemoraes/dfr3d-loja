@@ -4,8 +4,8 @@ import { sendJson, readJson, HttpError, limpar, exigir, reais, slugify } from '.
 import { exigirAdmin, exigirUsuario } from '../auth.js';
 import { eventos, emitir } from '../eventos.js';
 
-// "prioridade": peças já vendidas (encomenda do PDV, pedido pago, revenda, venda do Mercado Livre sem estoque) — imprimir primeiro
-export const COLUNAS_PRODUCAO = { prioridade: '🔥 Prioridade (vendido)', fila: 'Ideias a imprimir', imprimindo: 'Imprimindo', acabamento: 'Acabamento', pronto: 'Pronto' };
+// "prioridade" (Linha de produção): peças já vendidas (encomenda do PDV, pedido pago, revenda, venda do Mercado Livre sem estoque) — imprimir primeiro
+export const COLUNAS_PRODUCAO = { prioridade: '🔥 Linha de produção', fila: 'Ideias a imprimir', imprimindo: 'Imprimindo', acabamento: 'Acabamento', pronto: 'Pronto' };
 export const TIPOS_INSUMO = { filamento: 'Filamento', argola: 'Argola', nfc: 'Tag NFC', saco: 'Saco / sacola', embalagem: 'Embalagem', cartao: 'Cartão / impresso', outro: 'Outro' };
 export const NA_VENDA = { 0: 'Não aparece na venda', 1: 'Escolher na venda', 2: 'Vai em toda venda' };
 export const UNIDADES = { g: 'gramas', un: 'unidades', m: 'metros' };
@@ -20,6 +20,18 @@ const buscar = (tabela, id, nome) => {
   if (!r) throw new HttpError(404, `${nome} não encontrado(a).`);
   return r;
 };
+/**
+ * Todos os cartões. Na Linha de produção a ordem é: primeiro os que têm número de prioridade (1, 2, 3…), depois os outros
+ * por ordem de chegada (a encomenda mais antiga primeiro). `ordem` é a posição final (1º, 2º…).
+ */
+function cartoesDoQuadro() {
+  const todos = db.prepare('SELECT * FROM producao_cartoes ORDER BY coluna, posicao, id').all().map((c) => cartaoSaida(c));
+  const fila = todos.filter((c) => c.coluna === 'prioridade')
+    .sort((a, b) => (a.prioridade_ordem ?? Infinity) - (b.prioridade_ordem ?? Infinity) || String(a.criado_em).localeCompare(String(b.criado_em)) || a.id - b.id);
+  fila.forEach((c, i) => { c.ordem = i + 1; });
+  return [...todos.filter((c) => c.coluna !== 'prioridade'), ...fila];
+}
+
 const cartaoSaida = (c) => ({ ...c, insumos: lerJson(c.insumos), filamentos: lerJson(c.filamentos), ams: Boolean(c.ams) });
 const centavosOuNulo = (v, rotulo) => {
   if (v === undefined || v === null || String(v).trim() === '') return null;
@@ -114,8 +126,11 @@ function dadosCartao(b, atual = {}) {
   const ams = b.ams === undefined ? Boolean(atual.ams) : Boolean(b.ams);
   const tempo = b.tempo_min === undefined ? atual.tempo_min ?? null : (b.tempo_min === '' || b.tempo_min === null ? null : Math.round(Number(b.tempo_min)));
   exigir(tempo === null || (Number.isFinite(tempo) && tempo >= 0 && tempo <= 100_000), 'Tempo de impressão inválido.');
+  // Linha de produção: número de prioridade (1 = primeiro). Vazio = segue a ordem de chegada da encomenda
+  const ordem = b.prioridade_ordem === undefined ? atual.prioridade_ordem ?? null : (b.prioridade_ordem === '' || b.prioridade_ordem === null ? null : Math.floor(Number(b.prioridade_ordem)));
+  exigir(ordem === null || (Number.isFinite(ordem) && ordem >= 1 && ordem <= 9999), 'A prioridade precisa ser um número de 1 a 9999.');
   return {
-    titulo, coluna, quantidade, impressora_id: impressora, link,
+    titulo, coluna, quantidade, impressora_id: impressora, link, prioridade_ordem: coluna === 'prioridade' ? ordem : null,
     insumos: JSON.stringify(insumos), filamentos: JSON.stringify(filamentos), ams: ams ? 1 : 0, tempo_min: tempo,
     categoria: limpar(b.categoria ?? atual.categoria, 120),
     cor: filamentos.some((f) => f.cor) ? filamentos.map((f) => f.cor).filter(Boolean).join(' e ').slice(0, 120) : limpar(b.cor ?? atual.cor, 120),
@@ -128,9 +143,9 @@ function dadosCartao(b, atual = {}) {
 }
 
 const CAMPOS_CARTAO = ['titulo', 'coluna', 'categoria', 'link', 'quantidade', 'cor', 'impressora_id', 'observacoes', 'repasse_cents', 'revenda_cents',
-  'pedido_codigo', 'pedido_item', 'insumos', 'filamentos', 'ams', 'tempo_min'];
+  'pedido_codigo', 'pedido_item', 'insumos', 'filamentos', 'ams', 'tempo_min', 'prioridade_ordem'];
 const PADRAO_CARTAO = { link: '', cor: '', impressora_id: null, observacoes: '', repasse_cents: null, revenda_cents: null, pedido_codigo: '',
-  insumos: '[]', filamentos: '[]', ams: 0, tempo_min: null, categoria: '', quantidade: 1, pedido_item: null };
+  insumos: '[]', filamentos: '[]', ams: 0, tempo_min: null, prioridade_ordem: null, categoria: '', quantidade: 1, pedido_item: null };
 
 /**
  * Um cartão na fila de PRIORIDADE por item já vendido (pedido da loja/PDV, encomenda de revenda, Mercado Livre). Chamar dentro de transação.
@@ -336,7 +351,7 @@ export function rotasProducao(r) {
     sendJson(res, 200, {
       colunas: COLUNAS_PRODUCAO, tipos: TIPOS_INSUMO, unidades: UNIDADES, na_venda: NA_VENDA,
       agora: dataHoraLocal(), // relógio do servidor, para o tempo que falta das impressões
-      cartoes: db.prepare('SELECT * FROM producao_cartoes ORDER BY coluna, posicao, id').all().map(cartaoSaida),
+      cartoes: cartoesDoQuadro(),
       impressoras: db.prepare('SELECT * FROM impressoras ORDER BY ativo DESC, nome').all(),
       insumos: db.prepare('SELECT * FROM insumos ORDER BY ativo DESC, tipo, nome').all(),
       produtos: db.prepare('SELECT nome, categoria, cores FROM produtos ORDER BY nome').all(), // sugestões do formulário
@@ -502,6 +517,7 @@ export function rotasProducao(r) {
       const c = buscar('producao_cartoes', id, 'Cartão');
       if (c.coluna !== coluna) {
         db.prepare("UPDATE producao_cartoes SET coluna = ?, atualizado_em = datetime('now','localtime') WHERE id = ?").run(coluna, c.id);
+        if (coluna !== 'prioridade') db.prepare('UPDATE producao_cartoes SET prioridade_ordem = NULL WHERE id = ?').run(c.id);
         acertarCartao(c, { ...c, coluna });
         pedidos.push(c.pedido_codigo);
       }
