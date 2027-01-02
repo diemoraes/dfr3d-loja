@@ -46,6 +46,10 @@ function dadosProduto(b) {
     .filter((c) => c.rotulo);
   exigir(persCampos.length <= 6, 'No máximo 6 campos de personalização por produto.');
   exigir(new Set(persCampos.map((c) => c.rotulo)).size === persCampos.length, 'Há campos de personalização com o mesmo rótulo.');
+  const caracteristicas = (Array.isArray(b.caracteristicas) ? b.caracteristicas : [])
+    .map((c) => ({ nome: limpar(c?.nome, 60).trim(), valor: limpar(c?.valor, 200).trim() }))
+    .filter((c) => c.nome && c.valor);
+  exigir(caracteristicas.length <= 20, 'No máximo 20 características por produto.');
   const revenda = b.preco_revenda === undefined || b.preco_revenda === null || String(b.preco_revenda).trim() === '' ? null : reais(b.preco_revenda);
   exigir(revenda === null || (Number.isFinite(revenda) && revenda > 0), 'Preço de revenda inválido.');
   // Estoque por tamanho e cor: uma quantidade para cada combinação; o total (estoque) é a soma
@@ -69,6 +73,7 @@ function dadosProduto(b) {
     estoque,
     estoque_grade: JSON.stringify(grade),
     makerworld_url: makerworld,
+    caracteristicas: JSON.stringify(caracteristicas),
     prazo_dias: Math.max(0, Math.floor(Number(b.prazo_dias) || 0)),
     cores: limpar(b.cores, 400).split(',').map((c) => c.trim()).filter(Boolean).join(', '),
     peso_g: num(b.peso_g, 200),
@@ -90,7 +95,7 @@ function dadosProduto(b) {
     preco_revenda_cents: revenda,
   };
 }
-const CAMPOS = ['nome', 'descricao', 'categoria', 'preco_cents', 'estoque', 'estoque_grade', 'makerworld_url', 'prazo_dias', 'cores', 'peso_g', 'largura_cm', 'altura_cm', 'comprimento_cm',
+const CAMPOS = ['nome', 'descricao', 'categoria', 'preco_cents', 'estoque', 'estoque_grade', 'makerworld_url', 'caracteristicas', 'prazo_dias', 'cores', 'peso_g', 'largura_cm', 'altura_cm', 'comprimento_cm',
   'ativo', 'destaque', 'variacoes', 'variacao_rotulo', 'personalizacao', 'personalizacao_max', 'personalizacao_campos', 'ml_item_id', 'tiktok_item_id', 'promo_pct', 'promo_ate', 'preco_revenda_cents'];
 
 function slugUnico(base, ignorarId = 0) {

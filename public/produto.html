@@ -64,6 +64,7 @@
             <div><b>▸</b> 7 dias para desistir · <a href="/politicas#trocas">trocas e devoluções</a></div>
             <div><b>▸</b> Quer em outra cor ou tamanho? <a href="/encomenda?ref=${encodeURIComponent(p.nome)}">Peça sob encomenda</a></div>
           </div>
+          ${(p.caracteristicas || []).length ? `<h3>Características</h3><dl class="caracteristicas">${p.caracteristicas.map((c) => `<div><dt>${esc(c.nome)}</dt><dd>${esc(c.valor)}</dd></div>`).join('')}</dl>` : ''}
           ${p.descricao ? `<h3>Descrição</h3><div class="descricao">${esc(p.descricao)}</div>` : ''}
         </div>
       </div>`;

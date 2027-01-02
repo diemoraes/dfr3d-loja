@@ -150,6 +150,7 @@
       ${porGrade ? `<h3>Estoque por ${p.variacoes.length ? 'tamanho' : ''}${p.variacoes.length && p.cores.length ? ' e ' : ''}${p.cores.length ? 'cor' : ''}</h3><div class="tabela-wrap"><table><thead><tr><th></th>${cores.map((c) => `<th>${esc(c || '—')}</th>`).join('')}</tr></thead><tbody>
         ${tamanhos.map((t) => `<tr><th>${esc(t || '—')}</th>${cores.map((c) => { const n = Number(grade[`${t}|${c}`]) || 0; return `<td class="${n ? '' : 'vermelho'}">${n}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>` : ''}
       ${(p.personalizacao_campos || []).length ? `<h3>Personalização</h3><p>${p.personalizacao_campos.map((c) => esc(c.rotulo) + (c.obrigatorio ? '' : ' (opcional)')).join(' · ')}</p>` : ''}
+      ${(p.caracteristicas || []).length ? `<h3>Características</h3>${p.caracteristicas.map((c) => `<div class="detalhe-linha"><span class="suave">${esc(c.nome)}</span><strong>${esc(c.valor)}</strong></div>`).join('')}` : ''}
       ${p.descricao ? `<h3>Descrição</h3><p style="white-space:pre-wrap">${esc(p.descricao)}</p>` : ''}
       <div class="acoes-gaveta"><button type="button" class="btn" id="det-adicionar"><span>+ Adicionar ${modo === 'pdv' ? 'ao carrinho' : 'à encomenda'}</span></button></div>`);
     $('#gaveta-conteudo').querySelector('.detalhe-fotos')?.addEventListener('click', (e) => {

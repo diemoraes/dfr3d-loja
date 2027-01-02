@@ -429,3 +429,9 @@ input[type=checkbox], input[type=radio] { width: auto; accent-color: var(--verme
 .tag-q, .tag-r { flex-shrink: 0; width: 24px; height: 24px; display: inline-grid; place-items: center; border-radius: 6px; font-size: .75rem; font-weight: 800; transform: skewX(-8deg); }
 .tag-q { background: #fff; color: #000; }
 .tag-r { background: var(--vermelho); color: #fff; }
+
+/* Ficha técnica do produto */
+.caracteristicas { display: grid; gap: 0; margin: 0 0 1.2rem; }
+.caracteristicas > div { display: flex; justify-content: space-between; gap: 1rem; padding: .5rem 0; border-bottom: 1px solid var(--linha); }
+.caracteristicas dt { color: var(--suave); }
+.caracteristicas dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere; }
