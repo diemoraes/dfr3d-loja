@@ -155,6 +155,13 @@
         <dt>WhatsApp</dt><dd>${esc(p.cliente_telefone)} ${zap ? `· <a href="${zap}" target="_blank" rel="noopener">abrir conversa</a>` : ''}</dd>
         <dt>Pagamento</dt><dd>${p.origem === 'pdv' ? esc(FORMAS_PDV[p.forma_pagamento] || p.forma_pagamento) + ' (no balcão)' : p.forma_pagamento === 'pix' ? 'Pix (com desconto)' : p.forma_pagamento === 'cartao' ? 'Cartão/boleto' : 'Combinar (sem Mercado Pago)'}${p.cupom ? ` · cupom <b>${esc(p.cupom)}</b>` : ''}</dd>
         ${p.vendedor_nome ? `<dt>Vendido por</dt><dd>${esc(p.vendedor_nome)} (PDV)</dd>` : ''}
+        ${(() => {
+          const pgs = (() => { try { return JSON.parse(p.pagamentos || '[]'); } catch { return []; } })();
+          if (p.origem !== 'pdv' || (pgs.length <= 1 && (p.pago_cents ?? p.total_cents) >= p.total_cents)) return '';
+          const saldo = p.total_cents - (p.pago_cents ?? p.total_cents);
+          return `<dt>Pagamentos</dt><dd>${pgs.map((g) => `${g.tipo === 'sinal' ? 'Sinal' : g.tipo === 'saldo' ? 'Saldo' : 'Pago'} ${brl(g.valor_cents)} · ${esc(FORMAS_PDV[g.forma] || g.forma)} · ${data(g.em)}${g.por ? ` (${esc(g.por)})` : ''}`).join('<br>')}
+            ${saldo > 0 ? `<br><strong class="vermelho">Falta receber ${brl(saldo)}</strong>` : '<br><span class="verde">Quitado</span>'}</dd>`;
+        })()}
         <dt>Entrega</dt><dd><strong>${esc(p.entrega_servico)}</strong><br>${end}</dd>
         ${p.observacoes ? `<dt>Observações</dt><dd style="white-space:pre-line">${esc(p.observacoes)}</dd>` : ''}
         ${p.mp_payment_id ? `<dt>Mercado Pago</dt><dd>Pagamento ${esc(p.mp_payment_id)} · ${esc(p.pagamento_status)} (${esc(p.pagamento_metodo)})</dd>` : ''}
@@ -319,7 +326,7 @@
           <td>${p.itens.filter((i) => i.encomenda).map((i) => `${i.quantidade}× ${esc(i.nome)}`).join('<br>')}
             <div class="suave" style="font-size:.8rem">✔ ${pecas(p, 'entregue')} entregue(s) · 🟢 ${pecas(p, 'para_retirar')} pronta(s) · ⏳ faltam ${pecas(p, 'faltam')}</div></td>
           <td>${p.previsto ? p.previsto.split('-').reverse().join('/') : '—'}</td>
-          <td><span class="status-pedido st-${p.status}">${esc(p.status_nome)}</span></td></tr>`).join('')}
+          <td><span class="status-pedido st-${p.status}">${esc(p.status_nome)}</span>${p.saldo_cents ? `<div class="vermelho" style="font-size:.8rem;margin-top:.3rem">💰 falta ${brl(p.saldo_cents)}</div>` : ''}</td></tr>`).join('')}
       </tbody></table></div>
       <p class="ajuda" style="margin-top:-1rem">Toque numa linha para registrar a entrega (pode ser parcial: 2 de 5).</p>`
       : '<div class="caixa vazio" style="margin-bottom:1.5rem"><p class="suave">Nenhuma venda do balcão aguardando entrega.</p></div>'}

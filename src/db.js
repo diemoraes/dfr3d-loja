@@ -368,7 +368,9 @@ adicionarColuna('producao_cartoes', 'imprimindo_desde', 'TEXT');        // quand
 adicionarColuna('pedidos', 'insumos_usados', "TEXT DEFAULT '[]'");
 adicionarColuna('insumo_compras', 'fornecedor_id', 'INTEGER');
 adicionarColuna('insumos', 'na_venda', 'INTEGER DEFAULT 0');
-adicionarColuna('producao_cartoes', 'pedido_item', 'INTEGER');           // qual item do pedido este cartão produz (entrega por item)             // 0 não aparece · 1 escolher na venda · 2 vai em toda venda
+adicionarColuna('producao_cartoes', 'pedido_item', 'INTEGER');
+adicionarColuna('pedidos', 'pago_cents', 'INTEGER');                    // PDV: quanto já foi pago (NULL = tudo, vendas antigas)
+adicionarColuna('pedidos', 'pagamentos', "TEXT DEFAULT '[]'");          // PDV: [{valor_cents, forma, em, por, tipo}] (sinal e saldo)           // qual item do pedido este cartão produz (entrega por item)             // 0 não aparece · 1 escolher na venda · 2 vai em toda venda
 adicionarColuna('pedidos', 'custo_insumos_cents', 'INTEGER DEFAULT 0');  // custo do kit da venda (sacola, cartões…)       // sacolas do PDV [{insumo_id, quantidade}] (voltam se cancelar)
 if (!ehMysql) db.exec('CREATE INDEX IF NOT EXISTS idx_pedidos_cliente ON pedidos(cliente_id); CREATE INDEX IF NOT EXISTS idx_pedidos_email ON pedidos(cliente_email);');
 
@@ -417,6 +419,8 @@ if (ehMysql) {
   adicionarColunaMysql('insumo_compras', 'fornecedor_id', 'INT NULL');
   adicionarColunaMysql('insumos', 'na_venda', 'TINYINT DEFAULT 0');
   adicionarColunaMysql('producao_cartoes', 'pedido_item', 'INT NULL');
+  adicionarColunaMysql('pedidos', 'pago_cents', 'INT NULL');
+  adicionarColunaMysql('pedidos', 'pagamentos', 'TEXT');
   adicionarColunaMysql('pedidos', 'custo_insumos_cents', 'INT DEFAULT 0');
   const emailCliente = db.prepare("SELECT IS_NULLABLE n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'clientes' AND COLUMN_NAME = 'email'").get();
   if (emailCliente?.n === 'NO') db.exec('ALTER TABLE clientes MODIFY email VARCHAR(190) NULL');

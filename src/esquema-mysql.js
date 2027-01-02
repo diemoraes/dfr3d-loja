@@ -85,6 +85,8 @@ export const TABELAS_MYSQL = [
     vendedor_id INT NULL, -- quem registrou a venda no PDV
     insumos_usados TEXT, -- kit da venda [{insumo_id, quantidade}]
     custo_insumos_cents INT DEFAULT 0,
+    pago_cents INT NULL, -- PDV: quanto já foi pago (sinal); NULL = tudo
+    pagamentos TEXT, -- PDV: [{valor_cents, forma, em, por, tipo}]
     INDEX idx_pedidos_status (status),
     INDEX idx_pedidos_email (cliente_email),
     INDEX idx_pedidos_cliente (cliente_id)

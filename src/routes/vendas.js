@@ -62,6 +62,15 @@ eventos.on('pedido:status', ({ pedido }) => {
   catch (e) { db.exec('ROLLBACK'); throw e; }
 });
 
+/** Pagamentos da venda (vendas antigas, sem lista: um pagamento do total, na data da venda) e o que falta receber. */
+export function pagamentosDaVenda(p) {
+  const lista = lerJson(p.pagamentos);
+  const pagamentos = lista.length ? lista : [{ valor_cents: p.total_cents, forma: p.forma_pagamento, em: p.criado_em, tipo: 'total' }];
+  const pago = p.pago_cents ?? p.total_cents;
+  return { pagamentos, pago_cents: pago, saldo_cents: Math.max(p.total_cents - pago, 0) };
+}
+const reaisBr = (c) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
 /**
  * Valores da venda do PDV: preço do banco (de revenda para os acessos de revenda), cupom e desconto manual (só sócios).
  * Cupom de frete grátis não vale no balcão; a revenda já paga o preço de revenda, então não usa cupom.
@@ -193,6 +202,15 @@ export function rotasVendas(r) {
       prazo = Math.min(Math.max(Math.floor(Number(b.prazo_dias) || padrao), 1), 120);
     }
     const status = encomendados.length ? 'em_producao' : 'entregue';
+    // Sinal: em venda com encomenda, o cliente pode pagar uma parte agora e o resto na retirada
+    const sinal = b.sinal_cents === undefined || b.sinal_cents === null || b.sinal_cents === '' ? null : Math.round(Number(b.sinal_cents));
+    if (sinal !== null) {
+      exigir(encomendados.length, 'Sinal só em venda com item encomendado.');
+      exigir(!revendedora, 'Sinal não vale nas vendas da revenda (o acerto com a loja é pelo preço de revenda).');
+      exigir(Number.isFinite(sinal) && sinal >= 1 && sinal < total, `O sinal precisa ser maior que zero e menor que o total (${reaisBr(total)}).`);
+    }
+    const pago = sinal ?? total;
+    const pagamentos = [{ valor_cents: pago, forma: b.forma_pagamento, em: dataHoraLocal(), por: u.nome, tipo: sinal !== null ? 'sinal' : 'total' }];
     // Entrega por item: o que tinha sai na hora; o encomendado começa com 0 entregue (entregas parciais depois)
     if (encomendados.length) for (const i of itensPedido) i.entregue = i.encomenda ? 0 : i.quantidade;
     const codigo = gerarCodigo('PDV');
@@ -204,18 +222,19 @@ export function rotasVendas(r) {
       const info = db.prepare(`INSERT INTO pedidos
         (codigo, status, origem, cliente_nome, cliente_email, cliente_telefone, entrega_tipo, entrega_servico, frete_cents,
          subtotal_cents, desconto_cents, total_cents, itens, observacoes, forma_pagamento, vendedor_id, estoque_baixado, insumos_usados, cupom, cupom_contado,
-         cliente_id, cliente_cpf, entrega_prazo)
-        VALUES (?, ?, 'pdv', ?, ?, ?, 'retirada', 'Venda no balcão (PDV)', 0, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`).run(
+         cliente_id, cliente_cpf, entrega_prazo, pago_cents, pagamentos, pagamento_status)
+        VALUES (?, ?, 'pdv', ?, ?, ?, 'retirada', 'Venda no balcão (PDV)', 0, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         codigo, status, cliente?.nome || limpar(b.cliente_nome, 120) || 'Venda no balcão', cliente?.email || '',
         cliente?.telefone || soDigitos(b.cliente_telefone).slice(0, 13),
         subtotal, desconto, total, JSON.stringify(itensPedido), limpar(b.observacoes, 1000), b.forma_pagamento, u.id, '[]',
-        cupom?.codigo || '', cupom ? 1 : 0, cliente?.id ?? null, cliente?.cpf || '', prazo,
+        cupom?.codigo || '', cupom ? 1 : 0, cliente?.id ?? null, cliente?.cpf || '', prazo, pago, JSON.stringify(pagamentos), sinal !== null ? 'sinal' : '',
       );
       if (cupom) db.prepare('UPDATE cupons SET usos = usos + 1 WHERE codigo = ?').run(cupom.codigo);
       pedidoId = Number(info.lastInsertRowid);
       gravarKit({ id: pedidoId, insumos_usados: '[]' }, kit);
       registrarHistorico(pedidoId, status, `Venda no PDV por ${u.nome} (${FORMAS_PDV[b.forma_pagamento]})${revendedora ? ' — preço de revenda' : ''}`
-        + (encomendados.length ? ` — ${encomendados.reduce((n, i) => n + i.quantidade, 0)} peça(s) encomendada(s), prazo ${prazo} dia(s)` : ''));
+        + (encomendados.length ? ` — ${encomendados.reduce((n, i) => n + i.quantidade, 0)} peça(s) encomendada(s), prazo ${prazo} dia(s)` : '')
+        + (sinal !== null ? ` — sinal de ${reaisBr(sinal)}, falta ${reaisBr(total - sinal)} na retirada` : ''));
       if (encomendados.length) enviarParaProducao(codigo, `PDV — ${cliente.nome}`, encomendados.map((i) => ({ ...i, indice: itensPedido.indexOf(i) })));
       if (revendedora) {
         const itensRevenda = itensPedido.map((i, n) => ({ produto_id: i.produto_id, nome: i.nome, cor: i.cor, variacao: i.variacao, personalizacao: i.personalizacao,
@@ -229,14 +248,15 @@ export function rotasVendas(r) {
       throw err;
     }
     if (alterados.length) emitir('estoque:alterado', alterados);
-    sendJson(res, 201, { codigo, pedido_id: pedidoId, total_cents: total, encomenda: encomendados.length > 0, prazo_dias: prazo });
+    sendJson(res, 201, { codigo, pedido_id: pedidoId, total_cents: total, pago_cents: pago, saldo_cents: total - pago, encomenda: encomendados.length > 0, prazo_dias: prazo });
   });
 
   // ---------- Encomendas do balcão: pagas, em produção ou prontas, ainda não entregues ----------
   r.get('/api/vendas/a-entregar', (req, res) => {
     const u = exigirUsuario(req);
     const minhas = u.papel === 'socio' ? '' : ' AND p.vendedor_id = ?';
-    const lista = db.prepare(`SELECT p.id, p.codigo, p.status, p.cliente_nome, p.cliente_telefone, p.cliente_email, p.itens, p.total_cents, p.entrega_prazo, p.criado_em, us.nome AS vendedor
+    const lista = db.prepare(`SELECT p.id, p.codigo, p.status, p.cliente_nome, p.cliente_telefone, p.cliente_email, p.itens, p.total_cents, p.entrega_prazo, p.criado_em,
+        p.pago_cents, p.pagamentos, p.forma_pagamento, us.nome AS vendedor
       FROM pedidos p LEFT JOIN usuarios us ON us.id = p.vendedor_id
       WHERE p.origem = 'pdv' AND p.status IN ('em_producao', 'pronto_retirada')${minhas} ORDER BY p.status DESC, p.id`).all(...(u.papel === 'socio' ? [] : [u.id]))
       .map((p) => {
@@ -249,7 +269,7 @@ export function rotasVendas(r) {
           const prontas = cartoes.filter((c) => c.pedido_item === indice && c.coluna === 'pronto').reduce((n, c) => n + c.quantidade, 0);
           return { ...i, indice, entregue, faltam: Math.max(i.quantidade - entregue, 0), para_retirar: Math.max(Math.min(prontas - entregue, i.quantidade - entregue), 0) };
         });
-        return { ...p, status_nome: STATUS_PEDIDO[p.status], itens, previsto,
+        return { ...p, ...pagamentosDaVenda(p), status_nome: STATUS_PEDIDO[p.status], itens, previsto,
           producao: { total: cartoes.length, prontas: cartoes.filter((c) => c.coluna === 'pronto').length,
             imprimindo: cartoes.filter((c) => ['imprimindo', 'acabamento'].includes(c.coluna)).length } };
       });
@@ -292,6 +312,8 @@ export function rotasVendas(r) {
       entregues.push(`${quantidade}× ${item.nome}`);
     }
     const faltam = itens.reduce((n, i) => n + i.quantidade - (i.entregue ?? (i.encomenda ? 0 : i.quantidade)), 0);
+    const { saldo_cents: saldo } = pagamentosDaVenda(p);
+    exigir(faltam || !saldo, `Falta receber ${reaisBr(saldo)}. Registre o pagamento do saldo antes de entregar tudo.`);
     const nota = `Entregue por ${u.nome}: ${entregues.join(', ')}${faltam ? ` · faltam ${faltam} peça(s)` : ' · tudo entregue'}`.slice(0, 480);
     db.prepare("UPDATE pedidos SET itens = ?, atualizado_em = datetime('now','localtime') WHERE id = ?").run(JSON.stringify(itens), p.id);
     const atual = db.prepare('SELECT * FROM pedidos WHERE id = ?').get(p.id);
@@ -300,17 +322,47 @@ export function rotasVendas(r) {
     sendJson(res, 200, { ok: true, faltam, status: faltam ? p.status : 'entregue' });
   });
 
+  // Receber (parte do) saldo de uma venda com sinal — pode ser em outra forma de pagamento
+  r.post('/api/vendas/pdv/:id/receber', async (req, res, { params }) => {
+    const u = exigirUsuario(req);
+    const p = db.prepare("SELECT * FROM pedidos WHERE id = ? AND origem = 'pdv'").get(Number(params.id));
+    if (!p) throw new HttpError(404, 'Venda não encontrada.');
+    if (u.papel !== 'socio' && p.vendedor_id !== u.id) throw new HttpError(403, 'Só quem fez a venda (ou um sócio) registra o pagamento.');
+    exigir(p.status !== 'cancelado', 'Venda cancelada.');
+    const b = await readJson(req);
+    exigir(FORMAS_PDV[b.forma], 'Escolha a forma de pagamento.');
+    const { pagamentos, pago_cents: pago, saldo_cents: saldo } = pagamentosDaVenda(p);
+    exigir(saldo > 0, 'Esta venda já está paga.');
+    const valor = Math.round(Number(b.valor_cents));
+    exigir(Number.isFinite(valor) && valor >= 1 && valor <= saldo, `Receba de R$ 0,01 até ${reaisBr(saldo)}.`);
+    const novos = [...pagamentos, { valor_cents: valor, forma: b.forma, em: dataHoraLocal(), por: u.nome, tipo: 'saldo' }];
+    const falta = saldo - valor;
+    db.prepare("UPDATE pedidos SET pago_cents = ?, pagamentos = ?, pagamento_status = ?, atualizado_em = datetime('now','localtime') WHERE id = ?")
+      .run(pago + valor, JSON.stringify(novos), falta ? 'sinal' : '', p.id);
+    registrarHistorico(p.id, p.status, `Recebido ${reaisBr(valor)} (${FORMAS_PDV[b.forma]}) por ${u.nome}${falta ? ` · falta ${reaisBr(falta)}` : ' · venda quitada'}`);
+    sendJson(res, 200, { ok: true, saldo_cents: falta });
+  });
+
   // Vendas recentes do PDV e o caixa do dia (vendedora vê só as dela)
   r.get('/api/vendas/pdv', (req, res) => {
     const u = exigirUsuario(req);
     const filtro = u.papel === 'socio' ? '' : ' AND p.vendedor_id = ?';
     const args = u.papel === 'socio' ? [] : [u.id];
-    const vendas = db.prepare(`SELECT p.id, p.codigo, p.status, p.cliente_nome, p.total_cents, p.desconto_cents, p.forma_pagamento, p.itens, p.criado_em, us.nome AS vendedor
+    const vendas = db.prepare(`SELECT p.id, p.codigo, p.status, p.cliente_nome, p.total_cents, p.desconto_cents, p.forma_pagamento, p.itens, p.criado_em,
+        p.pago_cents, p.pagamentos, us.nome AS vendedor
       FROM pedidos p LEFT JOIN usuarios us ON us.id = p.vendedor_id WHERE p.origem = 'pdv'${filtro} ORDER BY p.id DESC LIMIT 100`).all(...args)
-      .map((v) => ({ ...v, itens: lerJson(v.itens) }));
-    const hoje = db.prepare(`SELECT p.forma_pagamento, COUNT(*) n, COALESCE(SUM(p.total_cents), 0) total FROM pedidos p
-      WHERE p.origem = 'pdv' AND p.status != 'cancelado' AND p.criado_em >= ?${filtro} GROUP BY p.forma_pagamento`)
-      .all(`${dataHoraLocal().slice(0, 10)} 00:00:00`, ...args);
+      .map((v) => ({ ...v, ...pagamentosDaVenda(v), itens: lerJson(v.itens) }));
+    const inicio = `${dataHoraLocal().slice(0, 10)} 00:00:00`;
+    const porForma = {};
+    for (const v of db.prepare(`SELECT p.total_cents, p.forma_pagamento, p.criado_em, p.pago_cents, p.pagamentos FROM pedidos p
+        WHERE p.origem = 'pdv' AND p.status != 'cancelado' AND (p.criado_em >= ? OR p.atualizado_em >= ?)${filtro}`).all(inicio, inicio, ...args)) {
+      for (const pg of pagamentosDaVenda(v).pagamentos) {
+        if (String(pg.em) < inicio) continue;
+        const f = (porForma[pg.forma] ||= { forma_pagamento: pg.forma, n: 0, total: 0 });
+        f.n++; f.total += pg.valor_cents;
+      }
+    }
+    const hoje = Object.values(porForma);
     sendJson(res, 200, { vendas, hoje, formas: FORMAS_PDV, desconto_max_pct: DESCONTO_MAX_PDV_PCT });
   });
 

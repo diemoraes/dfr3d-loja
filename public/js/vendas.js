@@ -197,7 +197,19 @@
   const paraApi = (i) => ({ produto_id: i.produto_id, quantidade: i.quantidade, variacao: i.variacao, cor: i.cor, personalizacoes: i.personalizacoes, encomenda: Boolean(i.encomenda) });
 
   // ---------- PDV ----------
-  let formaPdv = '', cupomPdv = '', descontoCupom = 0, clientePdv = null;
+  const FORMAS_PDV = { dinheiro: 'Dinheiro', pix: 'Pix', credito: 'Cartão de crédito', debito: 'Cartão de débito' };
+  let formaPdv = '', cupomPdv = '', descontoCupom = 0, clientePdv = null, sinalAtivo = false, ultimoTotal = 0;
+  const reaisInput = (c) => (c / 100).toFixed(2).replace('.', ',');
+  /** Saldo que fica para a retirada quando é sinal (atualiza com o total da venda). */
+  function atualizarSaldo(total = ultimoTotal) {
+    ultimoTotal = total;
+    const el = $('#saldo-pdv'); if (!el) return;
+    const sinal = centavos($('#pdv-sinal').value);
+    el.className = 'ajuda';
+    if (!$('#pdv-sinal').value.trim()) { el.textContent = `Total ${brl(total)}. Digite o valor do sinal.`; return; }
+    if (!(sinal >= 1 && sinal < total)) { el.className = 'ajuda vermelho'; el.textContent = `O sinal precisa ser maior que zero e menor que ${brl(total)}.`; return; }
+    el.innerHTML = `Recebe agora <b>${brl(sinal)}</b> · falta <b>${brl(total - sinal)}</b> na retirada`;
+  }
 
   // ---------- Cliente da venda: buscar no cadastro ou cadastrar na hora ----------
   function ligarCliente(el) {
@@ -296,7 +308,7 @@
           <td><strong>${esc(v.codigo)}</strong><div class="suave" style="font-size:.8rem">${data(v.criado_em)} · ${esc(v.cliente_nome)}${v.status === 'cancelado' ? ' · cancelada' : ''}</div></td>
           <td>${v.itens.map((i) => `${i.quantidade}× ${esc(i.nome)}`).join('<br>')}</td>
           <td>${esc(historico.formas[v.forma_pagamento] || v.forma_pagamento)}</td>${socio ? `<td>${esc(v.vendedor)}</td>` : ''}
-          <td><strong>${brl(v.total_cents)}</strong>${v.desconto_cents ? `<div class="suave" style="font-size:.8rem">desc. ${brl(v.desconto_cents)}</div>` : ''}</td></tr>`).join('')}
+          <td><strong>${brl(v.total_cents)}</strong>${v.desconto_cents ? `<div class="suave" style="font-size:.8rem">desc. ${brl(v.desconto_cents)}</div>` : ''}${v.saldo_cents && v.status !== 'cancelado' ? `<div class="vermelho" style="font-size:.8rem">sinal · falta ${brl(v.saldo_cents)}</div>` : ''}</td></tr>`).join('')}
       </tbody></table></div>` : '<div class="caixa vazio"><p class="suave">Nenhuma venda no PDV ainda.</p></div>'}
       ${socio ? '<p class="ajuda">Para cancelar uma venda (o estoque volta), abra o pedido no painel → Pedidos e mude o status para Cancelado.</p>' : ''}`;
 
@@ -314,6 +326,7 @@
         ${descontoCupom ? `<div class="linha desconto"><span>Cupom ${esc(cupomPdv)}</span><span>- ${brl(descontoCupom)}</span></div>` : ''}
         ${desc ? `<div class="linha desconto"><span>Desconto</span><span>- ${brl(desc)}</span></div>` : ''}
         <div class="linha total"><span>Total</span><span>${brl(Math.max(sub - descontoCupom - desc, 0))}</span></div>`;
+      atualizarSaldo(Math.max(sub - descontoCupom - desc, 0));
       barraVenda(c, 'pdv', '#form-pdv');
     };
     // Cupom: o servidor confere (validade, mínimo, usos) e calcula o desconto sobre a venda atual
@@ -358,15 +371,19 @@
       if (!formaPdv) return toast('Escolha a forma de pagamento.');
       const temEncomenda = carrinho.pdv.some((i) => i.encomenda);
       if (temEncomenda && !clientePdv) return toast('Venda com encomenda: escolha ou cadastre o cliente (para avisar quando ficar pronto).');
+      const comSinal = temEncomenda && sinalAtivo;
+      const sinal = comSinal ? centavos($('#pdv-sinal').value) : null;
+      if (comSinal && !(sinal >= 1 && sinal < ultimoTotal)) return toast(`O sinal precisa ser maior que zero e menor que ${brl(ultimoTotal)}.`);
       const desconto = socio ? centavos($('#pdv-desc').value) || 0 : 0;
       if (!Number.isFinite(desconto) || desconto < 0) return toast('Desconto inválido.');
       if (desconto + descontoCupom > Math.floor(subtotal('pdv') * maxPct / 100)) return toast(`O desconto máximo é de ${maxPct}% (cupom + desconto).`);
       const botao = $('#finalizar'); botao.disabled = true;
       try {
         const r = await api('/api/vendas/pdv', { method: 'POST', body: { itens: carrinho.pdv.map(paraApi), forma_pagamento: formaPdv, desconto_cents: desconto, kit: kit.valor(), cupom: cupomPdv,
-          cliente_id: clientePdv?.id || null, observacoes: $('#pdv-obs').value, prazo_dias: temEncomenda ? $('#pdv-prazo').value : undefined } });
-        carrinho.pdv = []; formaPdv = ''; cupomPdv = ''; descontoCupom = 0; clientePdv = null;
-        toast(r.encomenda ? `Venda ${r.codigo} registrada. Encomenda na produção (prazo ${r.prazo_dias} dia(s)). Acompanhe em “A entregar”.` : `Venda ${r.codigo} registrada: ${brl(r.total_cents)}`);
+          cliente_id: clientePdv?.id || null, observacoes: $('#pdv-obs').value, prazo_dias: temEncomenda ? $('#pdv-prazo').value : undefined, sinal_cents: comSinal ? sinal : undefined } });
+        carrinho.pdv = []; formaPdv = ''; cupomPdv = ''; descontoCupom = 0; clientePdv = null; sinalAtivo = false;
+        toast(r.saldo_cents ? `Venda ${r.codigo}: sinal de ${brl(r.pago_cents)} recebido. Falta ${brl(r.saldo_cents)} na retirada (em “A entregar”).`
+          : r.encomenda ? `Venda ${r.codigo} registrada. Encomenda na produção (prazo ${r.prazo_dias} dia(s)). Acompanhe em “A entregar”.` : `Venda ${r.codigo} registrada: ${brl(r.total_cents)}`);
         pdv();
       } catch (err) { toast(err.message); botao.disabled = false; }
     };
@@ -430,13 +447,27 @@
     const box = $('#encomenda-pdv'); if (!box) return;
     const encomendas = carrinho.pdv.filter((i) => i.encomenda);
     $('#cliente-obrig').textContent = encomendas.length ? '(obrigatório: tem encomenda)' : '(opcional)';
-    if (!encomendas.length) { box.innerHTML = ''; return; }
+    if (!encomendas.length) { box.innerHTML = ''; sinalAtivo = false; return; }
     const pecas = encomendas.reduce((n, i) => n + i.quantidade, 0);
     const padrao = Math.max(1, ...encomendas.map((i) => i.prazo_dias || 0));
     if (!box.querySelector('#pdv-prazo')) {
       box.innerHTML = `<div class="caixa aviso-encomenda"><div id="enc-resumo"></div>
         <div class="campo" style="margin:.6rem 0 0"><label for="pdv-prazo">Prazo para entregar (dias)</label><input id="pdv-prazo" type="number" min="1" max="120" value="${padrao}"></div>
-        <div class="ajuda">O cliente paga agora. As peças vão para a produção e, quando ficarem prontas, aparecem em “✅ A entregar”.</div></div>`;
+        ${me.papel !== 'vendedora' ? `<div class="campo" style="margin:.7rem 0 0"><label>💰 Pagamento agora</label>
+          <div class="formas-pdv" id="modo-pag"><button type="button" class="btn pequeno ${sinalAtivo ? 'contorno' : ''}" data-modo="total"><span>Pagar tudo</span></button>
+            <button type="button" class="btn pequeno ${sinalAtivo ? '' : 'contorno'}" data-modo="sinal"><span>Sinal</span></button></div>
+          <div id="sinal-box" ${sinalAtivo ? '' : 'hidden'} style="margin-top:.5rem"><div class="copiar"><input id="pdv-sinal" inputmode="decimal" placeholder="Valor do sinal (R$)">
+            <button type="button" class="btn pequeno contorno" id="sinal-50"><span>50%</span></button></div><div class="ajuda" id="saldo-pdv"></div></div></div>` : ''}
+        <div class="ajuda">As peças vão para a produção e, quando ficarem prontas, aparecem em “✅ A entregar”${me.papel !== 'vendedora' ? '. Com sinal, o saldo é recebido lá, antes da entrega final' : ''}.</div></div>`;
+      $('#modo-pag')?.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-modo]'); if (!b) return;
+        sinalAtivo = b.dataset.modo === 'sinal';
+        $('#modo-pag').querySelectorAll('[data-modo]').forEach((x) => x.classList.toggle('contorno', x !== b));
+        $('#sinal-box').hidden = !sinalAtivo;
+        if (sinalAtivo) { $('#pdv-sinal').focus(); atualizarSaldo(); }
+      });
+      $('#pdv-sinal')?.addEventListener('input', () => atualizarSaldo());
+      $('#sinal-50')?.addEventListener('click', () => { $('#pdv-sinal').value = reaisInput(Math.round(ultimoTotal / 2)); atualizarSaldo(); });
     }
     $('#enc-resumo').innerHTML = `📦 <b>${pecas} peça(s) para encomendar</b>: ${encomendas.map((i) => `${i.quantidade}× ${esc(i.nome)}`).join(', ')}`;
   }
@@ -487,11 +518,21 @@
           </div>`;
         };
         const prontasTotal = p.itens.reduce((n, i) => n + (i.encomenda ? i.para_retirar : 0), 0);
+        const formas = Object.entries(FORMAS_PDV).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+        const pagamentoHtml = p.saldo_cents
+          ? `<div class="pagamento-entrega">💰 Pago <b>${brl(p.pago_cents)}</b> de ${brl(p.total_cents)} · <b class="vermelho">falta ${brl(p.saldo_cents)}</b>
+              <div class="suave" style="font-size:.8rem">${p.pagamentos.map((g) => `${g.tipo === 'sinal' ? 'Sinal' : 'Pago'} ${brl(g.valor_cents)} (${esc(FORMAS_PDV[g.forma] || g.forma)}) em ${data(g.em)}`).join(' · ')}</div>
+              <div class="entregar-linha"><input inputmode="decimal" data-valor-receber="${p.id}" value="${reaisInput(p.saldo_cents)}" aria-label="Valor a receber">
+                <select data-forma-receber="${p.id}" aria-label="Forma de pagamento">${formas}</select>
+                <button type="button" class="btn pequeno" data-receber="${p.id}"><span>Receber</span></button></div>
+              <div class="suave" style="font-size:.8rem">A entrega final só libera depois de receber o saldo.</div></div>`
+          : `<div class="suave" style="font-size:.85rem;margin-bottom:.3rem">💰 Pago: ${brl(p.total_cents)}${p.pagamentos.length > 1 ? ` (${p.pagamentos.length} pagamentos)` : ''}</div>`;
         return `<div class="caixa entrega-item ${p.status === 'pronto_retirada' ? 'pronta' : ''}" data-venda-bloco="${p.id}">
           <div style="display:flex;justify-content:space-between;gap:.6rem;flex-wrap:wrap;align-items:center">
             <div><strong>${esc(p.cliente_nome)}</strong> <span class="suave" style="font-size:.85rem">· ${esc(p.codigo)}</span></div>
             <span class="status-pedido st-${p.status}">${esc(p.status_nome)}</span></div>
           <div style="margin:.6rem 0">${p.itens.map(itemHtml).join('')}</div>
+          ${pagamentoHtml}
           <div class="suave" style="font-size:.85rem">
             ${p.producao.total ? `Produção: <b>${p.producao.prontas} de ${p.producao.total}</b> cartão(ões) pronto(s)${p.producao.imprimindo ? ` · ${p.producao.imprimindo} imprimindo` : ''}` : 'Sem peças no quadro de produção'}
             ${p.previsto ? ` · previsto para <b class="${atrasado ? 'vermelho' : ''}">${dataBr(p.previsto)}${atrasado ? ' (atrasado)' : ''}</b>` : ''}
@@ -524,6 +565,18 @@
       const itens = venda.itens.filter((i) => i.encomenda && i.para_retirar).map((i) => ({ indice: i.indice, quantidade: i.para_retirar }));
       if (!confirm(`Registrar a entrega de ${itens.reduce((n, i) => n + i.quantidade, 0)} peça(s) pronta(s)?`)) return;
       registrar(venda.id, itens, b);
+    });
+    c.querySelectorAll('[data-receber]').forEach((b) => b.onclick = async () => {
+      const id = b.dataset.receber;
+      const valor = centavos(c.querySelector(`[data-valor-receber="${id}"]`).value);
+      const venda = lista.find((p) => p.id === Number(id));
+      if (!(valor >= 1 && valor <= venda.saldo_cents)) return toast(`Receba de R$ 0,01 até ${brl(venda.saldo_cents)}.`);
+      b.disabled = true;
+      try {
+        const r = await api(`/api/vendas/pdv/${id}/receber`, { method: 'POST', body: { valor_cents: valor, forma: c.querySelector(`[data-forma-receber="${id}"]`).value } });
+        toast(r.saldo_cents ? `Recebido. Ainda falta ${brl(r.saldo_cents)}.` : 'Saldo recebido: venda quitada.');
+        entregar();
+      } catch (err) { toast(err.message); b.disabled = false; }
     });
     c.querySelectorAll('[data-pronto]').forEach((b) => b.onclick = async () => {
       b.disabled = true;

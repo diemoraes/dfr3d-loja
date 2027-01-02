@@ -575,6 +575,7 @@ window.Producao = (() => {
         ${card('Custo das perdas', brl(r.perdas.custo_cents))}
         ${card('Compras de insumos', brl(r.compras.valor_cents), `${r.compras.itens.length} compra(s)`)}
         ${card('Kit das vendas', brl(r.vendas.custo_kit_cents), 'sacolas, cartões e brindes')}
+        ${card('A receber', brl(r.vendas.a_receber_cents), 'saldo dos sinais do PDV (hoje)')}
       </div>
       <p class="ajuda" style="margin-top:-1rem">Produção conta as peças que chegaram em <b>Pronto</b> no período (as importadas da planilha como já feitas não entram). O custo usa o preço médio dos insumos quando a peça ficou pronta.</p>
       <h3>Por peça: vendido × produzido</h3>

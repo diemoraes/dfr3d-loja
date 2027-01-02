@@ -93,6 +93,10 @@ Loja virtual em Node.js com vitrine, carrinho, Mercado Pago (Pix com desconto, c
     - Quando todas as peças ficam **Prontas** no quadro, a venda vira **Pronto para retirada** sozinha (com e-mail para o cliente, se tiver).
     - **✅ A entregar** (no PDV e em painel → Encomendas): por item, quantas foram entregues, quantas estão prontas e quantas faltam.
       A entrega pode ser parcial (2 de 5) e fica registrado quando e quem entregou. Quando tudo sai, a venda vira **Entregue**.
+    - **💰 Sinal:** na venda com encomenda, escolha "Sinal" (ou toque em 50%). Recebe uma parte agora e o resto na retirada.
+      Em "A entregar" aparecem o que foi pago e o que falta, com o botão **Receber** (em partes e em outra forma de pagamento, se quiser).
+      Entregas parciais continuam liberadas, mas a **entrega final só libera com o saldo quitado**.
+      O caixa do dia conta cada valor no dia em que entrou; o relatório mostra o total **A receber**. As vendas da revenda não usam sinal.
     - Venda da revenda com encomenda fica "Em preparação" no histórico dela até a entrega. Venda cancelada deixa um aviso nos cartões da produção.
   - **📦 Itens da venda (kit):** sacola, cartão de visita, cartão de agradecimento, caixa… com botões de um toque e − / +. Os de "toda venda" já vêm marcados.
     Sai do estoque de insumos, a venda guarda o custo do kit e, se for cancelada, tudo volta.

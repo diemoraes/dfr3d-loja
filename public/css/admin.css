@@ -188,3 +188,7 @@ tbody tr:hover { background: var(--painel); }
 .entregar-linha { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-top: .35rem; }
 .entregar-linha input { width: 80px; }
 .coluna-prod[data-coluna="prioridade"] { border-color: var(--vermelho); background: rgba(225, 10, 20, .06); }
+/* Sinal no PDV */
+.pagamento-entrega { border: 1px solid var(--amarelo); border-radius: 10px; padding: .6rem .8rem; margin: .4rem 0 .6rem; font-size: .9rem; }
+.pagamento-entrega .entregar-linha input { width: 110px; }
+.pagamento-entrega select { width: auto; }

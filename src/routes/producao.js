@@ -250,6 +250,8 @@ function relatorio(de, ate) {
     f.compras++; f.valor_cents += c.valor_cents;
   }
 
+  // Saldos em aberto (sinais do PDV ainda não quitados) — posição de hoje, não depende do período
+  vendas.a_receber_cents = db.prepare("SELECT COALESCE(SUM(total_cents - pago_cents), 0) v FROM pedidos WHERE origem = 'pdv' AND status != 'cancelado' AND pago_cents IS NOT NULL AND pago_cents < total_cents").get().v;
   const comparativo = [...porPeca.values()].sort((a, b) => b.vendidas - a.vendidas || b.produzidas - a.produzidas || a.peca.localeCompare(b.peca));
   return { de, ate, vendas, producao, perdas, compras, comparativo };
 }
