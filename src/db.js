@@ -495,12 +495,6 @@ for (const { fornecedor } of db.prepare("SELECT DISTINCT fornecedor FROM insumo_
   db.prepare('UPDATE insumo_compras SET fornecedor_id = ? WHERE fornecedor = ? AND fornecedor_id IS NULL').run(f.id, fornecedor);
 }
 
-// Kit da venda: sacolas e embalagens que já existiam continuam aparecendo na venda (uma vez só)
-if (!lerAjuste('migracao_na_venda')) {
-  db.prepare("UPDATE insumos SET na_venda = 1 WHERE tipo IN ('saco', 'embalagem') AND na_venda = 0").run();
-  salvarAjuste('migracao_na_venda', true);
-}
-
 export const STATUS_REVENDA = {
   pendente: 'Pendente',
   em_preparacao: 'Em preparação',
@@ -619,6 +613,14 @@ export function lerAjuste(chave, padrao = null) {
 }
 export function salvarAjuste(chave, valor) {
   db.prepare('INSERT INTO ajustes (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor').run(chave, JSON.stringify(valor));
+}
+
+// Kit da venda: sacolas e embalagens que já existiam continuam aparecendo na venda (uma vez só).
+// Fica DEPOIS de lerJson/lerAjuste/salvarAjuste: código solto no módulo que usa um `const` declarado mais
+// abaixo quebra a inicialização ("Cannot access before initialization") — foi o que derrubou a loja (503).
+if (!lerAjuste('migracao_na_venda')) {
+  db.prepare("UPDATE insumos SET na_venda = 1 WHERE tipo IN ('saco', 'embalagem') AND na_venda = 0").run();
+  salvarAjuste('migracao_na_venda', true);
 }
 
 // ---------- Estoque ----------
