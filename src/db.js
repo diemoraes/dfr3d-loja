@@ -371,6 +371,9 @@ adicionarColuna('insumos', 'na_venda', 'INTEGER DEFAULT 0');
 adicionarColuna('producao_cartoes', 'pedido_item', 'INTEGER');
 adicionarColuna('pedidos', 'pago_cents', 'INTEGER');                    // PDV: quanto já foi pago (NULL = tudo, vendas antigas)
 adicionarColuna('pedidos', 'pagamentos', "TEXT DEFAULT '[]'");          // PDV: [{valor_cents, forma, em, por, tipo}] (sinal e saldo)           // qual item do pedido este cartão produz (entrega por item)             // 0 não aparece · 1 escolher na venda · 2 vai em toda venda
+adicionarColuna('producao_cartoes', 'destino', "TEXT DEFAULT ''");          // ao concluir: estoque | novo (pré-cadastro) | pedido | nenhum
+adicionarColuna('producao_cartoes', 'destino_produto_id', 'INTEGER');          // produto que recebeu a peça (estoque ou pré-cadastro)
+adicionarColuna('producao_cartoes', 'estoque_somado', 'INTEGER DEFAULT 0');    // quantas peças entraram no estoque (voltam se o cartão sair de Pronto)
 adicionarColuna('pedidos', 'repasse_cents', 'INTEGER');               // venda da vendedora: o que fica para a loja (NULL = ainda não definido; ajustável no relatório)
 adicionarColuna('pedidos', 'custo_insumos_cents', 'INTEGER DEFAULT 0');  // custo do kit da venda (sacola, cartões…)       // sacolas do PDV [{insumo_id, quantidade}] (voltam se cancelar)
 if (!ehMysql) db.exec('CREATE INDEX IF NOT EXISTS idx_pedidos_cliente ON pedidos(cliente_id); CREATE INDEX IF NOT EXISTS idx_pedidos_email ON pedidos(cliente_email);');

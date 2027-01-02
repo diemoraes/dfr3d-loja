@@ -1,8 +1,8 @@
 // Produção: quadro estilo Trello (um cartão por peça), insumos e impressoras — painel → Produção
 import { db, lerJson, dataHoraLocal, hojeSP, atualizarStatusPedido, STATUS_REVENDA } from '../db.js';
-import { sendJson, readJson, HttpError, limpar, exigir, reais } from '../http.js';
+import { sendJson, readJson, HttpError, limpar, exigir, reais, slugify } from '../http.js';
 import { exigirAdmin } from '../auth.js';
-import { eventos } from '../eventos.js';
+import { eventos, emitir } from '../eventos.js';
 
 // "prioridade": peças já vendidas (encomenda do PDV, pedido pago, revenda, venda do Mercado Livre sem estoque) — imprimir primeiro
 export const COLUNAS_PRODUCAO = { ideias: 'Ideias', prioridade: '🔥 Prioridade (vendido)', fila: 'A imprimir', imprimindo: 'Imprimindo', acabamento: 'Acabamento', pronto: 'Pronto' };
@@ -63,6 +63,12 @@ function custoDoConsumo(lista) {
  */
 function acertarCartao(antigo, novo) {
   if (antigo?.insumos_baixados) movimentarInsumos(consumo(antigo), +1);
+  // Saiu de Pronto (ou o cartão foi apagado): as peças que tinham entrado no estoque saem de novo
+  if (antigo?.estoque_somado > 0 && (!novo || novo.coluna !== 'pronto')) {
+    const prod = db.prepare('SELECT id, estoque FROM produtos WHERE id = ?').get(antigo.destino_produto_id);
+    if (prod && prod.estoque !== null) db.prepare('UPDATE produtos SET estoque = ? WHERE id = ?').run(Math.max(prod.estoque - antigo.estoque_somado, 0), prod.id);
+    if (novo) db.prepare("UPDATE producao_cartoes SET estoque_somado = 0, destino = '', destino_produto_id = NULL WHERE id = ?").run(novo.id);
+  }
   if (!novo) return;
   if (novo.coluna !== 'imprimindo') db.prepare('UPDATE producao_cartoes SET imprimindo_desde = NULL WHERE id = ?').run(novo.id);
   else if (antigo?.coluna !== 'imprimindo') db.prepare("UPDATE producao_cartoes SET imprimindo_desde = datetime('now','localtime') WHERE id = ?").run(novo.id);
@@ -418,6 +424,45 @@ export function rotasProducao(r) {
     });
     if (d.coluna === 'pronto') conferirPedidosProntos([d.pedido_codigo]);
     sendJson(res, 200, cartaoSaida(buscar('producao_cartoes', atual.id, 'Cartão')));
+  });
+
+  // Concluir a peça: vai para Pronto e recebe um destino.
+  //  - estoque: soma a quantidade no estoque de um produto já cadastrado
+  //  - novo: cria um pré-cadastro (produto inativo, com o estoque) para ajustar à mão depois
+  //  - nenhum: só conclui. Peça de pedido/encomenda já tem destino: o pedido (não mexe no estoque).
+  r.post('/api/admin/producao/cartoes/:id/concluir', async (req, res, { params }) => {
+    exigirAdmin(req);
+    const atual = buscar('producao_cartoes', params.id, 'Cartão');
+    exigir(!atual.destino, 'Esta peça já foi concluída com destino.');
+    const b = await readJson(req);
+    const destino = atual.pedido_codigo ? 'pedido' : limpar(b.destino, 20);
+    exigir(['estoque', 'novo', 'nenhum', 'pedido'].includes(destino), 'Escolha o destino da peça.');
+    let produto = null;
+    if (destino === 'estoque') {
+      produto = buscar('produtos', b.produto_id, 'Produto');
+      exigir(produto.estoque !== null, `"${produto.nome}" é feito sob demanda (sem controle de estoque). Escolha outro produto ou "Só concluir".`);
+    }
+    let preCadastro = null;
+    transacao(() => {
+      if (atual.coluna !== 'pronto') db.prepare('UPDATE producao_cartoes SET coluna = ?, posicao = ? WHERE id = ?').run('pronto', proximaPosicao('pronto'), atual.id);
+      if (destino === 'estoque') {
+        db.prepare('UPDATE produtos SET estoque = estoque + ? WHERE id = ?').run(atual.quantidade, produto.id);
+      } else if (destino === 'novo') {
+        const nome = limpar(b.nome, 120) || atual.titulo;
+        let slug = slugify(nome), n = 2;
+        while (db.prepare('SELECT 1 FROM produtos WHERE slug = ?').get(slug)) slug = `${slugify(nome)}-${n++}`;
+        const info = db.prepare("INSERT INTO produtos (slug, nome, descricao, categoria, preco_cents, estoque, cores, ativo, preco_revenda_cents) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)")
+          .run(slug, nome, 'Pré-cadastro criado ao concluir a produção: complete os dados, preço e fotos.', atual.categoria || '', 0, atual.quantidade, atual.cor || '', atual.repasse_cents ?? null);
+        preCadastro = Number(info.lastInsertRowid);
+      }
+      const somou = destino === 'estoque' || destino === 'novo';
+      db.prepare('UPDATE producao_cartoes SET destino = ?, destino_produto_id = ?, estoque_somado = ? WHERE id = ?')
+        .run(destino, produto?.id ?? preCadastro, somou ? atual.quantidade : 0, atual.id);
+      if (atual.coluna !== 'pronto') acertarCartao(atual, buscar('producao_cartoes', atual.id, 'Cartão'));
+    });
+    if (produto?.ml_item_id) emitir('estoque:sincronizar', [produto.id]);
+    if (atual.pedido_codigo) conferirPedidosProntos([atual.pedido_codigo]);
+    sendJson(res, 200, { ok: true, destino, produto_id: produto?.id ?? preCadastro, cartao: cartaoSaida(buscar('producao_cartoes', atual.id, 'Cartão')) });
   });
 
   r.delete('/api/admin/producao/cartoes/:id', (req, res, { params }) => {

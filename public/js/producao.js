@@ -40,7 +40,8 @@ window.Producao = (() => {
         ${c.quantidade > 1 ? `<span>${c.quantidade}×</span>` : ''}${c.cor ? `<span>🎨 ${esc(c.cor)}</span>` : ''}${c.ams ? '<span>AMS</span>' : ''}
         ${c.tempo_min ? `<span>⏱ ${tempoTexto(c.tempo_min * c.quantidade)}</span>` : ''}${c.filamentos.some((f) => f.gramas) ? `<span>⚖ ${c.filamentos.reduce((s, f) => s + (f.gramas || 0), 0) * c.quantidade} g</span>` : ''}
         ${imp ? `<span class="imp">🖨️ ${esc(imp)}</span>` : ''}${c.pedido_codigo ? `<span class="ped">🧾 ${esc(c.pedido_codigo)}</span>` : ''}${dados.perdas[c.id] ? `<span class="ped">⚠ ${dados.perdas[c.id]} perdida(s)</span>` : ''}
-        ${c.categoria ? `<span class="suave">${esc(c.categoria)}</span>` : ''}</div></article>`;
+        ${c.categoria ? `<span class="suave">${esc(c.categoria)}</span>` : ''}${c.destino === 'estoque' || c.destino === 'novo' ? `<span class="ped">📦 +${c.estoque_somado} no estoque</span>` : ''}</div>
+      ${c.coluna !== 'pronto' || (!c.destino && !c.pedido_codigo) ? `<button type="button" class="btn pequeno contorno" data-concluir="${c.id}" style="margin-top:.5rem"><span>${c.coluna === 'pronto' ? '📦 Dar destino' : '✔ Concluir'}</span></button>` : ''}</article>`;
   }
 
   function quadro(el, esc) {
@@ -69,6 +70,8 @@ window.Producao = (() => {
     el.querySelector('#f-cat').onchange = (e) => { filtro.categoria = e.target.value; filtrar(); };
     el.querySelector('#importar').onclick = importar;
     el.onclick = (e) => {
+      const conc = e.target.closest('[data-concluir]');
+      if (conc) return concluir(dados.cartoes.find((x) => x.id === Number(conc.dataset.concluir)));
       const novo = e.target.closest('[data-novo]');
       if (novo) return editarCartao({ coluna: novo.dataset.novo });
       const c = e.target.closest('[data-cartao]');
@@ -103,6 +106,53 @@ window.Producao = (() => {
         if (coluna === 'imprimindo' && solto && !solto.impressora_id) escolherImpressora(dados.cartoes.find((c) => c.id === solto.id));
       });
     });
+  }
+
+  /** Concluir a peça: pergunta o destino (somar no estoque de um produto, pré-cadastro ou só concluir). */
+  async function concluir(c) {
+    if (!c) return;
+    const { esc } = ctx;
+    const enviar = async (corpo) => {
+      try {
+        const r = await ctx.api(`/api/admin/producao/cartoes/${c.id}/concluir`, { method: 'POST', body: corpo });
+        ctx.fecharGaveta();
+        ctx.toast(r.destino === 'estoque' ? `+${c.quantidade} no estoque.` : r.destino === 'novo' ? 'Pré-cadastro criado (inativo): complete em Produtos.' : 'Peça concluída.');
+        recarregar();
+      } catch (err) { ctx.toast(err.message); }
+    };
+    if (c.pedido_codigo) { // peça vendida: o destino é o pedido
+      ctx.abrirGaveta(`<span class="etiqueta">Concluir</span><h2>${esc(c.titulo)}</h2>
+        <p>Peça do pedido <b>${esc(c.pedido_codigo)}</b>: vai para Pronto e fica separada para o cliente (não mexe no estoque).</p>
+        <div class="acoes-gaveta"><button class="btn" id="conc-ok"><span>✔ Concluir</span></button></div>`);
+      document.querySelector('#conc-ok').onclick = () => enviar({});
+      return;
+    }
+    const produtos = (await ctx.api('/api/admin/produtos')).filter((p) => !p.sob_demanda);
+    const norm = semAcento(c.titulo.replace(/\s*\(.*\)\s*$/, ''));
+    const sugerido = produtos.find((p) => semAcento(p.nome) === norm);
+    ctx.abrirGaveta(`<span class="etiqueta">Concluir</span><h2>${esc(c.titulo)}</h2>
+      <p>${c.quantidade} peça(s) prontas. Para onde elas vão?</p>
+      <div class="campo"><label class="toggle"><input type="radio" name="destino" value="estoque" ${sugerido || produtos.length ? 'checked' : 'disabled'}> Somar no estoque de um produto cadastrado</label>
+        <input id="conc-busca" type="search" placeholder="Buscar produto" value="${esc(sugerido?.nome || '')}" style="margin:.4rem 0">
+        <select id="conc-produto" size="5" style="width:100%">${produtos.map((p) => `<option value="${p.id}" ${p.id === sugerido?.id ? 'selected' : ''}>${esc(p.nome)} (estoque ${p.estoque})</option>`).join('')}</select>
+        ${produtos.length ? '' : '<div class="ajuda">Nenhum produto com estoque controlado. Use o pré-cadastro.</div>'}</div>
+      <div class="campo"><label class="toggle"><input type="radio" name="destino" value="novo" ${produtos.length ? '' : 'checked'}> Produto novo: criar um pré-cadastro (fica inativo, ajuste depois em Produtos)</label>
+        <input id="conc-nome" value="${esc(c.titulo)}" maxlength="120" aria-label="Nome do pré-cadastro"></div>
+      <div class="campo"><label class="toggle"><input type="radio" name="destino" value="nenhum"> Só concluir (sem mexer no estoque)</label></div>
+      <div class="acoes-gaveta"><button class="btn" id="conc-ok"><span>✔ Concluir</span></button></div>`);
+    const filtrarLista = () => {
+      const t = semAcento(document.querySelector('#conc-busca').value);
+      document.querySelectorAll('#conc-produto option').forEach((o) => { o.hidden = Boolean(t) && !semAcento(o.textContent).includes(t); });
+    };
+    document.querySelector('#conc-busca').oninput = () => { document.querySelector('[name=destino][value=estoque]').checked = true; filtrarLista(); };
+    document.querySelector('#conc-produto').onchange = () => { document.querySelector('[name=destino][value=estoque]').checked = true; };
+    document.querySelector('#conc-nome').oninput = () => { document.querySelector('[name=destino][value=novo]').checked = true; };
+    document.querySelector('#conc-ok').onclick = () => {
+      const destino = document.querySelector('[name=destino]:checked')?.value;
+      if (!destino) return ctx.toast('Escolha o destino.');
+      if (destino === 'estoque' && !document.querySelector('#conc-produto').value) return ctx.toast('Escolha o produto.');
+      enviar({ destino, produto_id: Number(document.querySelector('#conc-produto').value) || null, nome: document.querySelector('#conc-nome').value });
+    };
   }
 
   const MOTIVOS = ['Descolou da mesa', 'Spaghetti / falha no meio', 'Entupiu o bico', 'Acabou o filamento', 'Erro de fatiamento', 'Queda de energia', 'Quebrou no acabamento', 'Defeito visual'];
