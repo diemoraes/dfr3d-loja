@@ -137,7 +137,7 @@
     const base = { produto_id: p.id, nome: p.nome, imagem: p.imagens[0] || '', variacao: '', cor: '', personalizacoes: [], quantidade: 1,
       prazo_dias: p.prazo_dias || 0, ...(modo === 'pdv' && !p.disponivel ? { encomenda: true } : {}) };
     if (!p.variacoes.length && !p.cores.length && !campos.length) {
-      adicionar(modo, { ...base, preco_cents: precoDe(p, modo, ''), preco_loja_cents: p.preco_original_cents });
+      adicionar(modo, { ...base, preco_cents: precoDe(p, modo, ''), preco_sugerido_cents: precoDe(p, modo, ''), preco_loja_cents: p.preco_original_cents });
       toast(`+1 ${p.nome}`);
       return aoMudar();
     }
@@ -156,7 +156,7 @@
       adicionar(modo, { ...base, variacao, cor: $('#op-cor')?.value || '',
         personalizacoes: campos.map((c, i) => ({ rotulo: c.rotulo, valor: $('#op-pers-' + i).value.trim() })),
         quantidade: Math.max(1, Math.floor(Number($('#op-qtd').value) || 1)),
-        preco_cents: precoDe(p, modo, variacao),
+        preco_cents: precoDe(p, modo, variacao), preco_sugerido_cents: precoDe(p, modo, variacao),
         preco_loja_cents: p.variacoes.find((v) => v.nome === variacao)?.preco_original_cents ?? p.preco_original_cents });
       fecharGaveta(); aoMudar();
     };
@@ -172,18 +172,34 @@
       <div>${esc(i.nome)}${detalhe(i)}<div class="qtd-pdv">
         <button type="button" class="btn pequeno contorno" data-menos="${idx}" aria-label="Diminuir">−</button><span>${i.quantidade}</span>
         <button type="button" class="btn pequeno contorno" data-mais="${idx}" aria-label="Aumentar">+</button>
-        <span class="suave">× ${brl(i.preco_cents)}</span></div>
+        ${modo === 'pdv' && me.papel === 'socio'
+          ? `<span class="suave">×</span> <input class="preco-item" data-preco="${idx}" inputmode="decimal" value="${reaisInput(i.preco_cents)}" aria-label="Preço unitário" style="width:5.5rem;padding:.25rem .4rem">
+             ${i.preco_cents !== i.preco_sugerido_cents ? `<button type="button" class="link-btn" data-preco-padrao="${idx}" title="Voltar ao preço sugerido">sugerido ${brl(i.preco_sugerido_cents)}</button>` : ''}`
+          : `<span class="suave">× ${brl(i.preco_cents)}</span>`}</div>
         ${modo === 'pdv' ? `<label class="check-encomenda ${i.encomenda ? 'ativo' : ''}" title="Não tem agora: o cliente paga e a peça vai para a produção"><input type="checkbox" data-encomenda="${idx}" ${i.encomenda ? 'checked' : ''}> 📦 Encomendar${i.encomenda ? ' <span class="suave">· vai para a produção</span>' : ''}</label>` : ''}</div>
       <span>${brl(i.preco_cents * i.quantidade)}</span></div>`).join('');
   }
 
   function ligarQuantidades(el, modo, aoMudar) {
     el.onchange = (e) => {
+      const p = e.target.closest('[data-preco]');
+      if (p) {
+        const item = carrinho[modo][Number(p.dataset.preco)];
+        const v = centavos(p.value);
+        if (v === null || v === undefined || Number.isNaN(v) || v < 0) toast('Preço inválido.'); else item.preco_cents = v;
+        return aoMudar();
+      }
       const c = e.target.closest('[data-encomenda]'); if (!c) return;
       carrinho[modo][Number(c.dataset.encomenda)].encomenda = c.checked;
       aoMudar();
     };
     el.onclick = (e) => {
+      const padrao = e.target.closest('[data-preco-padrao]');
+      if (padrao) {
+        const item = carrinho[modo][Number(padrao.dataset.precoPadrao)];
+        item.preco_cents = item.preco_sugerido_cents;
+        return aoMudar();
+      }
       const menos = e.target.closest('[data-menos]'), mais = e.target.closest('[data-mais]');
       if (!menos && !mais) return;
       const i = carrinho[modo][Number((menos || mais).dataset.menos ?? (menos || mais).dataset.mais)];
@@ -194,7 +210,8 @@
   }
 
   const subtotal = (modo) => carrinho[modo].reduce((s, i) => s + i.preco_cents * i.quantidade, 0);
-  const paraApi = (i) => ({ produto_id: i.produto_id, quantidade: i.quantidade, variacao: i.variacao, cor: i.cor, personalizacoes: i.personalizacoes, encomenda: Boolean(i.encomenda) });
+  const paraApi = (i) => ({ produto_id: i.produto_id, quantidade: i.quantidade, variacao: i.variacao, cor: i.cor, personalizacoes: i.personalizacoes, encomenda: Boolean(i.encomenda),
+    ...(me.papel === 'socio' && i.preco_cents !== i.preco_sugerido_cents ? { preco_cents: i.preco_cents } : {}) });
 
   // ---------- PDV ----------
   const FORMAS_PDV = { dinheiro: 'Dinheiro', pix: 'Pix', credito: 'Cartão de crédito', debito: 'Cartão de débito' };
@@ -316,11 +333,13 @@
     const totais = () => {
       const desc = socio ? centavos($('#pdv-desc').value) || 0 : 0;
       const sub = subtotal('pdv');
-      const maximo = Math.floor(sub * maxPct / 100);
-      const passou = desc + descontoCupom > maximo;
+      const sugerido = carrinho.pdv.reduce((s, i) => s + (i.preco_sugerido_cents ?? i.preco_cents) * i.quantidade, 0);
+      const reducao = Math.max(sugerido - sub, 0);
+      const maximo = Math.floor(sugerido * maxPct / 100);
+      const passou = desc + descontoCupom + reducao > maximo;
       if ($('#desc-max')) {
         $('#desc-max').className = passou ? 'ajuda vermelho' : 'ajuda';
-        $('#desc-max').textContent = `Máximo ${maxPct}% = ${brl(maximo)}${descontoCupom ? ` (o cupom já usa ${brl(descontoCupom)})` : ''}${passou ? ' — passou do limite' : ''}`;
+        $('#desc-max').textContent = `Máximo ${maxPct}% = ${brl(maximo)}${descontoCupom ? ` (o cupom já usa ${brl(descontoCupom)})` : ''}${reducao ? ` (preço reduzido já usa ${brl(reducao)})` : ''}${passou ? ' — passou do limite' : ''}`;
       }
       $('#totais-pdv').innerHTML = `${desc || descontoCupom ? `<div class="linha"><span>Subtotal</span><span>${brl(sub)}</span></div>` : ''}
         ${descontoCupom ? `<div class="linha desconto"><span>Cupom ${esc(cupomPdv)}</span><span>- ${brl(descontoCupom)}</span></div>` : ''}

@@ -83,7 +83,18 @@ function valoresDaVenda(u, b) {
     i.preco_cents = precoRevenda(i.produto, i.variacao);
     exigir(i.preco_cents !== null, `${i.produto.nome} ainda não tem preço de revenda.`);
   }
+  // Preço do item editável na hora da venda (só sócios): o sugerido continua sendo o do cadastro
+  const subtotalSugerido = subtotalDe(itens);
+  b.itens.forEach((orig, n) => {
+    if (orig.preco_cents === undefined || orig.preco_cents === null || orig.preco_cents === '') return;
+    const novo = Math.round(Number(orig.preco_cents));
+    if (novo === itens[n].preco_cents) return;
+    exigir(u.papel === 'socio', 'Só os sócios podem alterar o preço no PDV.');
+    exigir(Number.isFinite(novo) && novo >= 0 && novo <= 10_000_000, `Preço inválido para ${itens[n].produto.nome}.`);
+    itens[n].preco_cents = novo;
+  });
   const subtotal = subtotalDe(itens);
+  const reducaoPreco = Math.max(subtotalSugerido - subtotal, 0); // baixar o preço conta no limite de desconto
   let cupom = null;
   if (limpar(b.cupom, 40)) {
     exigir(!revendedora, 'Cupom não vale nas vendas da revenda (o valor já é o preço de revenda).');
@@ -96,10 +107,10 @@ function valoresDaVenda(u, b) {
   if (manual) exigir(u.papel === 'socio', 'Só os sócios podem dar desconto no PDV.');
   exigir(manual >= 0, 'Desconto inválido.');
   const desconto = descontoCupom + manual;
-  const maximo = Math.floor(subtotal * DESCONTO_MAX_PDV_PCT / 100);
-  if (desconto > maximo) {
+  const maximo = Math.floor(subtotalSugerido * DESCONTO_MAX_PDV_PCT / 100);
+  if (desconto + reducaoPreco > maximo) {
     const brl = (c) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-    throw new HttpError(400, `O desconto máximo é de ${DESCONTO_MAX_PDV_PCT}% (${brl(maximo)} nesta venda)${descontoCupom ? `, somando o cupom (${brl(descontoCupom)})` : ''}.`);
+    throw new HttpError(400, `O desconto máximo é de ${DESCONTO_MAX_PDV_PCT}% (${brl(maximo)} nesta venda)${descontoCupom ? `, somando o cupom (${brl(descontoCupom)})` : ''}${reducaoPreco ? `, somando a redução de preço (${brl(reducaoPreco)})` : ''}.`);
   }
   return { itens, lojaCents, revendedora, subtotal, cupom, descontoCupom, desconto, total: subtotal - desconto };
 }
