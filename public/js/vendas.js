@@ -42,6 +42,7 @@
         <button data-aba="pdv">🧾 PDV</button>
         ${vendedora ? '<button data-aba="revenda">📦 Encomendas</button>' : ''}
         <button data-aba="entregar">✅ A entregar <span class="badge" id="b-entregar" hidden></span></button>
+        ${vendedora ? '<button data-aba="perfil">👤 Meu perfil</button>' : ''}
         <button data-aba="senha">🔑 Senha</button>
         <div class="rodape-menu"><span class="suave" style="font-size:.85rem;padding:.4rem .9rem">Olá, ${esc(me.nome)}</span>${vendedora ? '' : '<a href="/admin">Painel ↗</a>'}<a href="#" id="sair">Sair</a></div>
       </aside>
@@ -51,7 +52,7 @@
     dicaInstalar();
     const pedida = location.hash.slice(1);
     contarAEntregar();
-    irPara(['pdv', 'senha', 'entregar'].includes(pedida) || (pedida === 'revenda' && vendedora) ? pedida : (vendedora ? 'revenda' : 'pdv'));
+    irPara(['pdv', 'senha', 'entregar'].includes(pedida) || (['revenda', 'perfil'].includes(pedida) && vendedora) ? pedida : (vendedora ? 'revenda' : 'pdv'));
   }
 
   // iPhone no Safari (ainda não instalado): ensina a "baixar como app"
@@ -87,7 +88,7 @@
   function irPara(nova) {
     aba = nova; history.replaceState(null, '', '#' + nova);
     document.querySelectorAll('aside [data-aba]').forEach((b) => b.classList.toggle('ativo', b.dataset.aba === nova));
-    ({ pdv, revenda, senha, entregar }[nova])().catch((e) => toast(e.message));
+    ({ pdv, revenda, perfil, senha, entregar }[nova])().catch((e) => toast(e.message));
   }
 
   // ---------- Catálogo e escolha de opções (compartilhado entre PDV e revenda) ----------
@@ -605,6 +606,13 @@
   }
 
   // ---------- Minha senha ----------
+  // ---------- Perfil da vendedora: o que vendeu e o que recebeu ----------
+  async function perfil() {
+    const c = $('#conteudo');
+    c.innerHTML = `<div class="cabecalho"><h1>Meu perfil</h1></div><p class="ajuda" style="margin-top:-.8rem">${esc(me.nome)} · relatório das suas vendas e extrato do que você recebeu.</p><div id="perfil-corpo"><p class="carregando">Carregando…</p></div>`;
+    await PerfilVendedora.montar($('#perfil-corpo'), { esc, brl, api, toast });
+  }
+
   async function senha() {
     $('#conteudo').innerHTML = `<div class="cabecalho"><h1>Minha senha</h1></div>
       <form class="caixa" id="form-senha" style="max-width:520px">

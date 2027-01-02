@@ -40,6 +40,15 @@
   const avisoHash = new URLSearchParams(location.hash.split('?')[1] || '');
   let pagamentoOnline = false, etiquetaAtiva = false;
 
+  // Menu lateral agrupado (o total de avisos do grupo aparece no título enquanto ele está fechado)
+  const GRUPOS_MENU = [
+    { id: 'vendas', titulo: '🧾 Vendas', abas: [['pedidos', 'Pedidos'], ['encomendas', 'Encomendas'], ['producao', 'Produção'], ['clientes', 'Clientes'], ['revenda', 'Revenda'], ['vendedoras', 'Vendedoras']] },
+    { id: 'catalogo', titulo: '📦 Catálogo', abas: [['produtos', 'Produtos'], ['cupons', 'Cupons'], ['avaliacoes', 'Avaliações'], ['perguntas', 'Perguntas']] },
+    { id: 'conteudo', titulo: '📰 Conteúdo', abas: [['blog', 'Blog'], ['site', 'Página inicial']] },
+    { id: 'sistema', titulo: '⚙️ Sistema', abas: [['integracoes', 'Integrações'], ['configuracoes', 'Configurações']] },
+  ];
+  const BADGES = { pedidos: 1, encomendas: 1, revenda: 1, perguntas: 1, avaliacoes: 1 };
+
   async function iniciar() {
     const me = await api('/api/admin/me');
     if (!me.usuario) return telaLogin();
@@ -49,19 +58,8 @@
       <aside>
         <img src="/img/logo-transparente.png" alt="DFR 3D">
         <button data-aba="resumo">Resumo</button>
-        <button data-aba="pedidos">Pedidos <span class="badge" id="b-pedidos" hidden></span></button>
-        <button data-aba="encomendas">Encomendas <span class="badge" id="b-encomendas" hidden></span></button>
-        <button data-aba="revenda">Revenda <span class="badge" id="b-revenda" hidden></span></button>
-        <button data-aba="perguntas">Perguntas <span class="badge" id="b-perguntas" hidden></span></button>
-        <button data-aba="producao">Produção</button>
-        <button data-aba="produtos">Produtos</button>
-        <button data-aba="clientes">Clientes</button>
-        <button data-aba="blog">Blog</button>
-        <button data-aba="site">Página inicial</button>
-        <button data-aba="cupons">Cupons</button>
-        <button data-aba="avaliacoes">Avaliações <span class="badge" id="b-avaliacoes" hidden></span></button>
-        <button data-aba="integracoes">Integrações</button>
-        <button data-aba="configuracoes">⚙️ Configurações</button>
+        ${GRUPOS_MENU.map((g) => `<details class="grupo-menu" data-grupo="${g.id}"><summary>${g.titulo} <span class="badge" id="b-g-${g.id}" hidden></span></summary>
+          ${g.abas.map(([id, nome]) => `<button data-aba="${id}">${nome}${BADGES[id] ? ` <span class="badge" id="b-${id}" hidden></span>` : ''}</button>`).join('')}</details>`).join('')}
         <div class="rodape-menu"><span class="suave" style="font-size:.85rem;padding:.4rem .9rem">Olá, ${esc(me.usuario.nome)}</span><a href="/vendas">🧾 PDV</a><a href="/" target="_blank">Ver loja ↗</a><a href="#" id="sair">Sair</a></div>
       </aside>
       <section class="conteudo" id="conteudo"></section></div>`;
@@ -73,7 +71,8 @@
   function irPara(nova) {
     aba = nova; location.hash = nova;
     document.querySelectorAll('aside [data-aba]').forEach((b) => b.classList.toggle('ativo', b.dataset.aba === nova));
-    ({ resumo, pedidos, encomendas, revenda, producao, perguntas, produtos, clientes, blog, site, cupons, avaliacoes, integracoes, configuracoes }[nova] || resumo)().catch?.((e) => toast(e.message));
+    document.querySelector(`aside [data-aba="${nova}"]`)?.closest('details')?.setAttribute('open', '');
+    ({ resumo, pedidos, encomendas, revenda, vendedoras, producao, perguntas, produtos, clientes, blog, site, cupons, avaliacoes, integracoes, configuracoes }[nova] || resumo)().catch?.((e) => toast(e.message));
   }
 
   async function atualizarBadges() {
@@ -84,6 +83,10 @@
     const bq = $('#b-perguntas'); if (bq) { bq.hidden = !r.perguntasPendentes; bq.textContent = r.perguntasPendentes; }
     const ba = $('#b-avaliacoes'); if (ba) { ba.hidden = !r.avaliacoesPendentes; ba.textContent = r.avaliacoesPendentes; }
     const br = $('#b-revenda'); if (br) { br.hidden = !r.revendaPendentes; br.textContent = r.revendaPendentes; }
+    for (const g of GRUPOS_MENU) { // total de avisos no título do grupo
+      const soma = g.abas.reduce((n, [id]) => n + (Number($('#b-' + id)?.textContent) || 0), 0), bg = $('#b-g-' + g.id);
+      if (bg) { bg.hidden = !soma; bg.textContent = soma; }
+    }
     return r;
   }
 
@@ -262,6 +265,20 @@
     b.disabled = true;
     try { await Producao.enviarPedido(ctxProducao(), b.dataset.producao); } catch (err) { toast(err.message); b.disabled = false; }
   });
+
+  // ---------- Vendedoras: perfil de cada uma (vendas e extrato) ----------
+  let vendedoraSel = '';
+  async function vendedoras() {
+    const c = $('#conteudo');
+    const lista = await api('/api/admin/vendedoras');
+    if (!lista.length) { c.innerHTML = '<div class="cabecalho"><h1>Vendedoras</h1></div><div class="caixa vazio"><p class="suave">Nenhum acesso de revenda cadastrado (Configurações → Acessos).</p></div>'; return; }
+    if (!lista.some((v) => String(v.id) === String(vendedoraSel))) vendedoraSel = lista[0].id;
+    c.innerHTML = `<div class="cabecalho"><h1>Vendedoras</h1>
+      <select id="sel-vendedora" style="width:auto">${lista.map((v) => `<option value="${v.id}" ${String(v.id) === String(vendedoraSel) ? 'selected' : ''}>${esc(v.nome)}${v.ativo ? '' : ' (inativa)'}</option>`).join('')}</select></div>
+      <div id="perfil-corpo"></div>`;
+    $('#sel-vendedora').onchange = (e) => { vendedoraSel = e.target.value; vendedoras(); };
+    await PerfilVendedora.montar($('#perfil-corpo'), { esc, brl, api, toast, usuarioId: vendedoraSel });
+  }
 
   // ---------- Revenda (encomendas da vendedora pelo preço de revenda) ----------
   let filtroRevenda = '';

@@ -6,6 +6,14 @@
 .admin aside button:hover { background: var(--painel); color: #fff; }
 .admin aside button.ativo { background: var(--vermelho); color: #fff; }
 .admin aside .badge { background: #fff; color: #000; border-radius: 999px; font-size: .75rem; padding: 0 .5rem; font-weight: 700; }
+.admin aside details.grupo-menu { display: grid; gap: .2rem; }
+.admin aside summary { cursor: pointer; list-style: none; padding: .7rem .9rem; border-radius: 10px; font-weight: 600; display: flex; align-items: center; gap: .4rem; color: #fff; }
+.admin aside summary::-webkit-details-marker { display: none; }
+.admin aside summary::after { content: '▾'; color: var(--suave); margin-left: auto; }
+.admin aside details:not([open]) summary::after { content: '▸'; }
+.admin aside summary:hover { background: var(--painel); }
+.admin aside details[open] > button { margin-left: .7rem; padding: .5rem .9rem; font-size: .93rem; }
+.admin aside details[open] > summary .badge { display: none; }
 .admin aside .rodape-menu { margin-top: auto; display: grid; gap: .3rem; }
 .admin aside .rodape-menu a { color: var(--suave); font-size: .9rem; padding: .4rem .9rem; text-decoration: none; }
 .admin .conteudo { padding: 2rem clamp(1rem, 3vw, 2.5rem); min-width: 0; }
@@ -16,6 +24,7 @@
   .admin aside { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; padding: .7rem; }
   .admin aside img { width: 90px; margin: 0 .5rem 0 0; }
   .admin aside .rodape-menu { margin: 0; display: flex; }
+  .admin aside details.grupo-menu { flex-basis: 100%; }
 }
 .cards-resumo { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 1rem; margin-bottom: 2rem; }
 .cards-resumo .caixa { padding: 1.2rem; margin: 0; cursor: default; }

@@ -377,6 +377,47 @@ export function rotasVendas(r) {
     sendJson(res, 200, { vendas, hoje, formas: FORMAS_PDV, desconto_max_pct: DESCONTO_MAX_PDV_PCT });
   });
 
+  // ---------- Perfil da vendedora: relatório do que vendeu e extrato do que recebeu ----------
+  // Vendedora vê o dela; sócios escolhem a vendedora (usuario_id). Período opcional: de / ate (AAAA-MM-DD).
+  r.get('/api/admin/vendedoras', (req, res) => {
+    exigirAdmin(req);
+    sendJson(res, 200, db.prepare("SELECT id, nome, ativo FROM usuarios WHERE papel = 'vendedora' ORDER BY nome").all());
+  });
+
+  r.get('/api/vendas/perfil', (req, res, { query }) => {
+    const u = exigirUsuario(req);
+    const alvoId = u.papel === 'socio' ? Number(query.get('usuario_id')) : u.id;
+    const alvo = db.prepare("SELECT id, nome FROM usuarios WHERE id = ? AND papel = 'vendedora'").get(alvoId);
+    if (!alvo) throw new HttpError(404, 'Vendedora não encontrada.');
+    const data = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '');
+    const de = data(query.get('de')), ate = data(query.get('ate'));
+    const dentro = (em) => { const d = String(em || '').slice(0, 10); return (!de || d >= de) && (!ate || d <= ate); };
+
+    const pedidos = db.prepare(`SELECT id, codigo, status, cliente_nome, subtotal_cents, desconto_cents, total_cents, forma_pagamento, itens, criado_em, pago_cents, pagamentos
+      FROM pedidos WHERE origem = 'pdv' AND vendedor_id = ? AND status != 'cancelado' ORDER BY id DESC`).all(alvo.id);
+    // Preço da loja × revenda de cada venda (guardado na encomenda de revenda que a venda gera)
+    const lojaPorCodigo = new Map(db.prepare("SELECT pedido_codigo, itens FROM revenda_pedidos WHERE usuario_id = ? AND pedido_codigo != ''").all(alvo.id)
+      .map((x) => [x.pedido_codigo, lerJson(x.itens)]));
+
+    const vendas = [], extrato = [];
+    for (const p of pedidos) {
+      const pg = pagamentosDaVenda(p);
+      const itensRev = lojaPorCodigo.get(p.codigo) || [];
+      const loja = itensRev.reduce((s, i) => s + (i.preco_loja_cents ?? i.preco_cents) * i.quantidade, 0);
+      if (dentro(p.criado_em)) {
+        vendas.push({ codigo: p.codigo, data: p.criado_em, cliente: p.cliente_nome, status: p.status, itens: lerJson(p.itens).map((i) => ({ nome: i.nome, variacao: i.variacao, cor: i.cor, quantidade: i.quantidade, preco_cents: i.preco_cents })),
+          total_cents: p.total_cents, desconto_cents: p.desconto_cents, pago_cents: pg.pago_cents, saldo_cents: pg.saldo_cents,
+          repasse_cents: p.subtotal_cents, loja_cents: loja, margem_cents: Math.max(loja - p.subtotal_cents, 0) });
+      }
+      for (const x of pg.pagamentos) if (dentro(x.em)) extrato.push({ data: x.em, codigo: p.codigo, cliente: p.cliente_nome, forma: x.forma, tipo: x.tipo, valor_cents: x.valor_cents });
+    }
+    extrato.sort((a, b) => String(b.data).localeCompare(String(a.data)));
+    const soma = (lista, campo) => lista.reduce((s, x) => s + x[campo], 0);
+    sendJson(res, 200, { vendedora: alvo, de, ate, formas: FORMAS_PDV, vendas, extrato,
+      resumo: { vendas: vendas.length, vendido_cents: soma(vendas, 'total_cents'), recebido_cents: soma(extrato, 'valor_cents'), a_receber_cents: soma(vendas, 'saldo_cents'),
+        repasse_cents: soma(vendas, 'repasse_cents'), margem_cents: soma(vendas, 'margem_cents') } });
+  });
+
   // ---------- Encomendas de revenda ----------
   r.post('/api/vendas/revenda', async (req, res) => {
     const u = exigirUsuario(req);
