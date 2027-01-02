@@ -14,6 +14,7 @@ import { rotasConta } from './src/clientes.js';
 import { rotasConteudo } from './src/routes/conteudo.js';
 import { rotasPerguntas } from './src/routes/perguntas.js';
 import { rotasConfiguracoes } from './src/routes/configuracoes.js';
+import { rotasVendas } from './src/routes/vendas.js';
 import { renderizar, sitemap, robots } from './src/seo.js';
 import { iniciarTarefas } from './src/tarefas.js';
 
@@ -25,6 +26,7 @@ rotasConta(router);
 rotasConteudo(router);
 rotasPerguntas(router);
 rotasConfiguracoes(router);
+rotasVendas(router);
 
 // URLs amigáveis -> páginas HTML
 const PAGINAS = [
@@ -40,6 +42,7 @@ const PAGINAS = [
   [/^\/blog\/?$/, 'blog.html'],
   [/^\/blog\/[^/]+\/?$/, 'post.html'],
   [/^\/admin\/?$/, 'admin/index.html'],
+  [/^\/vendas\/?$/, 'admin/vendas.html'],
 ];
 
 const SEGURANCA = {

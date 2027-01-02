@@ -1,9 +1,9 @@
 // Painel → Configurações: lê e grava as configurações da loja no banco (sem mexer no .env)
 import { config, aplicarAjustes, valorCampo, origemCampo } from '../config.js';
 import { SECOES, CAMPOS } from '../campos-config.js';
-import { lerAjuste, salvarAjuste } from '../db.js';
+import { db, lerAjuste, salvarAjuste } from '../db.js';
 import { sendJson, readJson, HttpError, limpar, emailValido } from '../http.js';
-import { exigirAdmin, trocarSenha, renovarSessao } from '../auth.js';
+import { exigirAdmin, exigirUsuario, trocarSenha, definirSenha, senhaDefinidaEm, renovarSessao } from '../auth.js';
 import { emitir } from '../eventos.js';
 import { enviarEmail, emailAtivo, avisarCelular, celularAtivo } from '../notificacoes.js';
 import { apiMelhorEnvio } from '../frete.js';
@@ -63,7 +63,6 @@ function estado() {
       }),
     })),
     base_url: config.baseUrl,
-    senha_trocada_em: lerAjuste('admin_senha', null)?.em || null,
     total_salvos: Object.keys(salvos).length,
   };
 }
@@ -102,7 +101,11 @@ async function testar(servico) {
 }
 
 export function rotasConfiguracoes(r) {
-  r.get('/api/admin/config', (req, res) => { exigirAdmin(req); sendJson(res, 200, estado()); });
+  r.get('/api/admin/config', (req, res) => {
+    const u = exigirAdmin(req);
+    const linha = db.prepare('SELECT senha FROM usuarios WHERE id = ?').get(u.id);
+    sendJson(res, 200, { ...estado(), usuario: u, senha_trocada_em: senhaDefinidaEm(linha) });
+  });
 
   // Recebe só os campos alterados. Segredos: enviar '' apaga; não enviar mantém o atual.
   r.put('/api/admin/config', async (req, res) => {
@@ -131,11 +134,37 @@ export function rotasConfiguracoes(r) {
     catch (e) { sendJson(res, 200, { ok: false, msg: e.message }); }
   });
 
+  // Troca da própria senha (sócios e vendedora)
   r.post('/api/admin/senha', async (req, res) => {
-    exigirAdmin(req);
+    const u = exigirUsuario(req);
     const b = await readJson(req);
-    trocarSenha(b.atual, b.nova);
-    emitir('admin:senha', {});
-    sendJson(res, 200, { ok: true }, { 'Set-Cookie': renovarSessao() });
+    trocarSenha(u.id, b.atual, b.nova);
+    emitir('admin:senha', { nome: u.nome });
+    sendJson(res, 200, { ok: true }, { 'Set-Cookie': renovarSessao(u.id) });
+  });
+
+  // ---------- Usuários (sócios definem a senha da vendedora, ativam e desativam) ----------
+  r.get('/api/admin/usuarios', (req, res) => {
+    exigirAdmin(req);
+    const lista = db.prepare('SELECT * FROM usuarios ORDER BY papel DESC, nome').all()
+      .map((u) => ({ id: u.id, usuario: u.usuario, nome: u.nome, papel: u.papel, ativo: u.ativo === 1, senha_definida_em: senhaDefinidaEm(u) }));
+    sendJson(res, 200, lista);
+  });
+
+  r.put('/api/admin/usuarios/:id', async (req, res, { params }) => {
+    const eu = exigirAdmin(req);
+    const alvo = db.prepare('SELECT * FROM usuarios WHERE id = ?').get(Number(params.id));
+    if (!alvo) throw new HttpError(404, 'Usuário não encontrado.');
+    const b = await readJson(req);
+    if (b.senha !== undefined) {
+      definirSenha(alvo.id, b.senha);
+      emitir('admin:senha', { nome: alvo.nome, por: eu.nome });
+    }
+    if (b.ativo !== undefined) {
+      if (alvo.id === eu.id && !b.ativo) throw new HttpError(400, 'Você não pode desativar o seu próprio acesso.');
+      db.prepare('UPDATE usuarios SET ativo = ? WHERE id = ?').run(b.ativo ? 1 : 0, alvo.id);
+    }
+    // Quem trocou a própria senha por aqui continua conectado
+    sendJson(res, 200, { ok: true }, alvo.id === eu.id && b.senha !== undefined ? { 'Set-Cookie': renovarSessao(eu.id) } : {});
   });
 }

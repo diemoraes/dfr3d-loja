@@ -70,3 +70,20 @@ tbody tr:hover { background: var(--painel); }
 .resultado-cfg.erro { color: #fca5a5; }
 .link-3d { background: none; border: 0; color: var(--vermelho); font: inherit; font-size: .9rem; font-weight: 600; cursor: pointer; padding: 0; text-decoration: underline; }
 .link-3d:hover { color: #fff; }
+/* Revenda e PDV (/vendas) */
+.st-pendente { --cor: var(--amarelo); } .st-em_preparacao { --cor: #3b82f6; }
+.pdv { display: grid; grid-template-columns: 1fr minmax(300px, 380px); gap: 1.2rem; align-items: start; }
+.grade-pdv { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .8rem; }
+.card-pdv { display: grid; gap: .3rem; text-align: left; background: var(--grafite); border: 1px solid var(--linha); border-radius: var(--raio); padding: .7rem; color: inherit; font: inherit; cursor: pointer; }
+.card-pdv:hover { border-color: var(--vermelho); }
+.card-pdv:disabled { opacity: .45; cursor: not-allowed; }
+.card-pdv .mini-foto { width: 100%; height: auto; aspect-ratio: 1; }
+.card-pdv .nome { font-size: .9rem; line-height: 1.25; }
+.carrinho-pdv { position: sticky; top: 1rem; margin: 0; }
+.qtd-pdv { display: flex; align-items: center; gap: .4rem; margin-top: .3rem; }
+.qtd-pdv .btn { padding: .15rem .55rem; min-width: 0; }
+.formas-pdv { display: flex; flex-wrap: wrap; gap: .4rem; }
+@media (max-width: 900px) {
+  .pdv { grid-template-columns: 1fr; }
+  .carrinho-pdv { position: static; }
+}

@@ -32,6 +32,7 @@ export const TABELAS_MYSQL = [
     tiktok_item_id TEXT, -- código do produto no TikTok Shop
     promo_pct INT DEFAULT 0,
     promo_ate ${V(20)},
+    preco_revenda_cents INT NULL, -- preço para a vendedora (NULL = não aparece para ela)
     INDEX idx_produtos_ativo (ativo)
   ) ${OPCOES}`,
 
@@ -81,6 +82,7 @@ export const TABELAS_MYSQL = [
     cliente_id INT NULL,
     rastreio_status ${V(40)},
     rastreio_verificado ${V(20)},
+    vendedor_id INT NULL, -- quem registrou a venda no PDV
     INDEX idx_pedidos_status (status),
     INDEX idx_pedidos_email (cliente_email),
     INDEX idx_pedidos_cliente (cliente_id)
@@ -180,7 +182,33 @@ export const TABELAS_MYSQL = [
     chave VARCHAR(100) NOT NULL PRIMARY KEY,
     valor MEDIUMTEXT
   ) ${OPCOES}`,
+
+  `CREATE TABLE IF NOT EXISTS usuarios (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    usuario VARCHAR(60) NOT NULL UNIQUE,
+    nome VARCHAR(120) NOT NULL,
+    papel VARCHAR(20) NOT NULL DEFAULT 'vendedora',
+    senha TEXT,
+    ativo TINYINT DEFAULT 1,
+    criado_em ${AGORA}
+  ) ${OPCOES}`,
+
+  `CREATE TABLE IF NOT EXISTS revenda_pedidos (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    codigo VARCHAR(40) NOT NULL UNIQUE,
+    usuario_id INT NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'pendente',
+    itens TEXT NOT NULL,
+    total_cents INT NOT NULL,
+    observacoes TEXT,
+    resposta TEXT,
+    pedido_codigo ${V(40)},
+    criado_em ${AGORA},
+    atualizado_em ${AGORA},
+    INDEX idx_revenda_usuario (usuario_id),
+    CONSTRAINT fk_revenda_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios(id)
+  ) ${OPCOES}`,
 ];
 
 /** Ordem para copiar dados (pais antes dos filhos). */
-export const ORDEM_TABELAS = ['produtos', 'clientes', 'pedidos', 'historico', 'encomendas', 'cupons', 'avaliacoes', 'posts', 'perguntas', 'ajustes'];
+export const ORDEM_TABELAS = ['produtos', 'clientes', 'pedidos', 'historico', 'encomendas', 'cupons', 'avaliacoes', 'posts', 'perguntas', 'ajustes', 'usuarios', 'revenda_pedidos'];

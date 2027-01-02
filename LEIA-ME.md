@@ -24,6 +24,24 @@ Loja virtual em Node.js com vitrine, carrinho, Mercado Pago (Pix com desconto, c
 | 12 | **Backup diário** do banco (guarda 14 dias). Dá para baixar no painel e, se quiser, receber por e-mail. | `BACKUP_*` |
 | 13 | **Estoque sincronizado com o Mercado Livre**: venda no site atualiza o anúncio; venda no ML baixa o estoque no site. | `ML_*` + painel → Integrações |
 
+### Novo: usuários, PDV e encomendas de revenda (/vendas)
+- **Login com usuário e senha.** Usuários criados sozinhos: `diego` e `renato` (sócios) e `kelly` (vendedora).
+  - Diego e Renato entram com a **senha antiga do painel** até definirem a própria em **Configurações → Sua senha**.
+  - A Kelly só entra depois que um sócio define a senha dela em **Configurações → Usuários**. Lá também dá para desativar um acesso.
+- **Sócios** usam o painel completo e o PDV. A **vendedora** entra em **/vendas** e não acessa o painel.
+- **PDV (/vendas → PDV):** toque nos produtos, escolha a forma de pagamento (dinheiro, Pix, crédito ou débito) e finalize.
+  - A venda baixa o estoque (e o do Mercado Livre) e aparece em **Pedidos** como "Entregue", com a marca "PDV" e quem vendeu.
+  - Só os sócios dão desconto. Para cancelar uma venda, mude o pedido para "Cancelado": o estoque volta.
+  - **Venda feita pela vendedora:** vale o **preço de revenda** dela (é o que a loja recebe), e a venda entra no histórico dela como encomenda **Entregue**.
+    Ela só vê no PDV os produtos com preço de revenda. Se a venda for cancelada, essa encomenda vira "Recusada".
+- **Encomendas de revenda (/vendas → Minhas encomendas):** a vendedora escolhe os produtos pelo **preço de revenda** e envia.
+  - Ela acompanha o histórico com o status (Pendente, Em preparação, Entregue ou Recusada) e o recado da loja.
+  - Os sócios recebem aviso por e-mail e no celular e mudam o status em **painel → Revenda**.
+- **Preço de revenda:** campo "Preço para a revendedora" na ficha do produto (ex.: loja R$ 60, revenda R$ 40).
+  - Produto sem esse preço não aparece para a vendedora encomendar.
+  - Com opções de preço diferente, o valor vale para a opção mais barata e as outras seguem a mesma proporção.
+  - A encomenda de revenda não mexe no estoque.
+
 ### Novo: banco de dados MySQL
 
 A loja grava tudo (produtos, pedidos, clientes, cupons, blog, perguntas, avaliações e configurações) no MySQL

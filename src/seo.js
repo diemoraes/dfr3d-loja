@@ -136,7 +136,7 @@ export function renderizar(arquivo, pathname) {
     }
   }
 
-  if (status === 200 && ['pedido.html', 'checkout.html', 'carrinho.html', 'conta.html', 'admin/index.html'].includes(arquivo)) {
+  if (status === 200 && (['pedido.html', 'checkout.html', 'carrinho.html', 'conta.html'].includes(arquivo) || arquivo.startsWith('admin/'))) {
     head += '\n  <meta name="robots" content="noindex">';
   }
   html = html.replace('</head>', `${head}\n</head>`);
@@ -146,7 +146,7 @@ export function renderizar(arquivo, pathname) {
     '<link rel="preload" as="style" href="$1" onload="this.onload=null;this.rel=\'stylesheet\'">\n  <noscript><link rel="stylesheet" href="$1"></noscript>'
   );
   html = html.replace(/(href|src)="(\/(?:css|js)\/[^"?]+\.(?:css|js))"/g, `$1="$2?v=${ASSET_VER}"`);
-  if (arquivo !== 'admin/index.html') {
+  if (!arquivo.startsWith('admin/')) {
     const ativo = (p) => (pathname === p || (p !== '/' && pathname.startsWith(p)) ? 'ativo' : '');
     const topo = `
 <a class="sr-only" href="#conteudo">Pular para o conteúdo</a>
@@ -211,5 +211,5 @@ ${urls.map((u) => `  <url><loc>${esc(config.baseUrl + u.loc)}</loc><priority>${u
 }
 
 export function robots() {
-  return `User-agent: *\nDisallow: /admin\nDisallow: /api/\nDisallow: /checkout\nDisallow: /carrinho\nDisallow: /pedido/\nSitemap: ${config.baseUrl}/sitemap.xml\n`;
+  return `User-agent: *\nDisallow: /admin\nDisallow: /vendas\nDisallow: /api/\nDisallow: /checkout\nDisallow: /carrinho\nDisallow: /pedido/\nSitemap: ${config.baseUrl}/sitemap.xml\n`;
 }

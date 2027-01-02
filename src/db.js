@@ -207,6 +207,33 @@ CREATE TABLE IF NOT EXISTS ml_vinculos (
 CREATE INDEX IF NOT EXISTS idx_ml_vinculos_item ON ml_vinculos(ml_item_id);
 CREATE INDEX IF NOT EXISTS idx_ml_vinculos_produto ON ml_vinculos(produto_id);
 
+-- Quem entra no painel e no PDV: sócios (painel completo) e vendedora (PDV + encomendas de revenda)
+CREATE TABLE IF NOT EXISTS usuarios (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  usuario    TEXT UNIQUE NOT NULL COLLATE NOCASE,
+  nome       TEXT NOT NULL,
+  papel      TEXT NOT NULL DEFAULT 'vendedora',   -- socio | vendedora
+  senha      TEXT DEFAULT '',                     -- JSON {sal, hash, em}; vazio = sem senha própria
+  ativo      INTEGER DEFAULT 1,
+  criado_em  TEXT DEFAULT (datetime('now','localtime'))
+);
+
+-- Encomendas da vendedora (ela compra pelo preço de revenda)
+CREATE TABLE IF NOT EXISTS revenda_pedidos (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  codigo        TEXT UNIQUE NOT NULL,
+  usuario_id    INTEGER NOT NULL REFERENCES usuarios(id),
+  status        TEXT NOT NULL DEFAULT 'pendente',
+  itens         TEXT NOT NULL,
+  total_cents   INTEGER NOT NULL,
+  observacoes   TEXT DEFAULT '',
+  resposta      TEXT DEFAULT '',
+  pedido_codigo TEXT DEFAULT '',                  -- venda da vendedora no PDV que gerou a encomenda
+  criado_em     TEXT DEFAULT (datetime('now','localtime')),
+  atualizado_em TEXT DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_revenda_usuario ON revenda_pedidos(usuario_id);
+
 CREATE INDEX IF NOT EXISTS idx_pedidos_status ON pedidos(status);
 CREATE INDEX IF NOT EXISTS idx_produtos_ativo ON produtos(ativo);
 CREATE INDEX IF NOT EXISTS idx_avaliacoes_produto ON avaliacoes(produto_id, aprovada);
@@ -238,6 +265,8 @@ adicionarColuna('pedidos', 'cliente_id', 'INTEGER');
 adicionarColuna('pedidos', 'rastreio_status', "TEXT DEFAULT ''");
 adicionarColuna('pedidos', 'rastreio_verificado', "TEXT DEFAULT ''");
 adicionarColuna('encomendas', 'cliente_id', 'INTEGER');
+adicionarColuna('produtos', 'preco_revenda_cents', 'INTEGER');          // NULL = não aparece para a vendedora
+adicionarColuna('pedidos', 'vendedor_id', 'INTEGER');                   // quem registrou a venda no PDV
 if (!ehMysql) db.exec('CREATE INDEX IF NOT EXISTS idx_pedidos_cliente ON pedidos(cliente_id); CREATE INDEX IF NOT EXISTS idx_pedidos_email ON pedidos(cliente_email);');
 
 // ml_item_id era VARCHAR(40) (1 código MLB); agora guarda vários, separados por vírgula, quando
@@ -249,16 +278,16 @@ if (ehMysql) {
     "SELECT CHARACTER_MAXIMUM_LENGTH len FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'produtos' AND COLUMN_NAME = 'ml_item_id'"
   ).get();
   if (col && col.len !== null && col.len < 1000) db.exec("ALTER TABLE produtos MODIFY ml_item_id TEXT NOT NULL");
-  // Coluna nova da integração com o TikTok Shop: no MySQL a tabela já existe em produção,
-  // então a coluna entra por migração idempotente (o esquema-mysql.js cobre instalações novas).
-  const colTikTok = db.prepare(
-    "SELECT COUNT(*) n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'produtos' AND COLUMN_NAME = 'tiktok_item_id'"
-  ).get();
-  if (!colTikTok.n) db.exec("ALTER TABLE produtos ADD COLUMN tiktok_item_id TEXT");
-  const colPers = db.prepare(
-    "SELECT COUNT(*) n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'produtos' AND COLUMN_NAME = 'personalizacao_campos'"
-  ).get();
-  if (!colPers.n) db.exec("ALTER TABLE produtos ADD COLUMN personalizacao_campos TEXT");
+  // Colunas novas: no MySQL as tabelas já existem em produção, então entram por migração
+  // idempotente (o esquema-mysql.js cobre instalações novas).
+  const adicionarColunaMysql = (tabela, coluna, definicao) => {
+    const r = db.prepare('SELECT COUNT(*) n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?').get(tabela, coluna);
+    if (!r.n) db.exec(`ALTER TABLE ${tabela} ADD COLUMN ${coluna} ${definicao}`);
+  };
+  adicionarColunaMysql('produtos', 'tiktok_item_id', 'TEXT');
+  adicionarColunaMysql('produtos', 'personalizacao_campos', 'TEXT');
+  adicionarColunaMysql('produtos', 'preco_revenda_cents', 'INT NULL');
+  adicionarColunaMysql('pedidos', 'vendedor_id', 'INT NULL');
 }
 
 // ---------- Primeira vez no MySQL: copia os dados do SQLite antigo (se existir) ----------
@@ -306,6 +335,21 @@ if (ehMysql && fs.existsSync(config.dbFile)) {
   const temHash = db.prepare("SELECT 1 FROM ajustes WHERE chave = 'admin_senha'").get();
   if (!temHash && !config.adminPassword) console.warn('⚠ Nenhuma senha do painel: defina ADMIN_PASSWORD na Hostinger para o primeiro acesso.');
 }
+
+// Usuários iniciais (só na primeira vez, depois da cópia do SQLite). Diego e Renato entram com a
+// senha atual do painel até definirem a própria; a Kelly só entra depois que um sócio define a dela.
+if (db.prepare('SELECT COUNT(*) n FROM usuarios').get().n === 0) {
+  for (const [usuario, nome, papel] of [['diego', 'Diego', 'socio'], ['renato', 'Renato', 'socio'], ['kelly', 'Kelly', 'vendedora']]) {
+    db.prepare('INSERT INTO usuarios (usuario, nome, papel) VALUES (?, ?, ?)').run(usuario, nome, papel);
+  }
+}
+
+export const STATUS_REVENDA = {
+  pendente: 'Pendente',
+  em_preparacao: 'Em preparação',
+  entregue: 'Entregue',
+  recusada: 'Recusada',
+};
 
 export const STATUS_PEDIDO = {
   aguardando_pagamento: 'Aguardando pagamento',

@@ -139,15 +139,25 @@ eventos.on('config:alterada', ({ campos }) => {
     `<p>Foram alterados no painel:</p><ul>${campos.map((c) => `<li>${esc(c)}</li>`).join('')}</ul><p style="color:#71717a">Por segurança, os valores não aparecem neste e-mail.</p>`, painel('configuracoes'));
 });
 
-eventos.on('admin:senha', () => {
-  avisar('🔑 Senha do painel alterada', 'Senha do painel alterada',
-    '<p>A senha do painel administrativo foi trocada. As outras sessões abertas foram desconectadas.</p><p>Se <b>não foi você</b>, fale com o suporte da Hostinger e defina uma nova ADMIN_PASSWORD.</p>');
+eventos.on('admin:senha', ({ nome, por }) => {
+  avisar(`🔑 Senha de ${nome} alterada`, 'Senha do painel alterada',
+    `<p>A senha de <b>${esc(nome)}</b> foi ${por && por !== nome ? `definida por <b>${esc(por)}</b>` : 'trocada'}. As outras sessões abertas desse usuário foram desconectadas.</p>
+     <p>Se <b>não foi você</b>, entre no painel e defina uma nova senha em Configurações → Usuários.</p>`, painel('configuracoes'));
 });
 
-eventos.on('admin:login', ({ ip, navegador }) => {
-  avisar('🔐 Acesso ao painel da loja', 'Alguém entrou no painel',
-    `<p>Houve um login no painel administrativo.</p>${tabela([linha('IP', esc(ip)), linha('Navegador', esc(navegador))])}
-     <p>Se <b>não foi você</b>, troque a senha (ADMIN_PASSWORD) e o SESSION_SECRET na Hostinger agora mesmo.</p>`);
+eventos.on('admin:login', ({ nome, ip, navegador }) => {
+  avisar(`🔐 ${nome} entrou no painel da loja`, 'Alguém entrou no painel',
+    `<p>Houve um login no painel / PDV.</p>${tabela([linha('Usuário', `<b>${esc(nome)}</b>`), linha('IP', esc(ip)), linha('Navegador', esc(navegador))])}
+     <p>Se <b>não foi essa pessoa</b>, troque a senha dela em Configurações → Usuários e o SESSION_SECRET na Hostinger.</p>`);
+});
+
+eventos.on('revenda:nova', ({ pedido: r, vendedora }) => {
+  avisar(`🧾 Encomenda de revenda ${r.codigo} — ${vendedora}`, `Encomenda de revenda ${r.codigo}`,
+    `<p><b>${esc(vendedora)}</b> fez uma encomenda pelo preço de revenda.</p>
+     <ul>${lerJson(r.itens).map((i) => `<li>${i.quantidade}× ${esc(i.nome)}${[i.variacao, i.cor].filter(Boolean).map((x) => ` / ${esc(x)}`).join('')} — ${brl(i.preco_cents * i.quantidade)}</li>`).join('')}</ul>
+     ${tabela([linha('Total (revenda)', `<b>${brl(r.total_cents)}</b>`), linha('Observações', esc(r.observacoes))])}`, painel('revenda'));
+  avisarCelular(`🧾 ENCOMENDA DE REVENDA ${r.codigo} — ${vendedora}\n${lerJson(r.itens).map((i) => `• ${i.quantidade}x ${i.nome}`).join('\n')}\nTotal: ${brl(r.total_cents)}\n${config.baseUrl}/admin#revenda`)
+    .catch((e) => console.error('Aviso celular:', e.message));
 });
 
 eventos.on('admin:tentativas', ({ ip, tentativas }) => {

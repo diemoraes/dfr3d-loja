@@ -4,7 +4,7 @@ import { db, gerarCodigo, produtoPublico, registrarHistorico, atualizarStatusPed
 import { sendJson, readJson, HttpError, limpar, soDigitos, emailValido, exigir } from '../http.js';
 import { emitir } from '../eventos.js';
 import { calcularOpcoes, confirmarOpcao } from '../frete.js';
-import { carregarItens, validarCupom, calcularTotais, subtotalDe, descricaoCupom } from '../precos.js';
+import { carregarItens, itensDoPedido, validarCupom, calcularTotais, subtotalDe, descricaoCupom } from '../precos.js';
 import { mpAtivo, criarPagamento, buscarPagamento, buscarOrdem, statusDoPagamento, statusDaOrdem, assinaturaValida } from '../mercadopago.js';
 import { salvarArquivoEncomenda, salvarImagem } from '../uploads.js';
 import { processarNotificacao } from '../mercadolivre.js';
@@ -217,12 +217,7 @@ mais_vendidos: vendidos,
     const cupom = validarCupom(b.cupom, subtotalDe(itens));
     const t = calcularTotais({ itens, cupom, formaPagamento: forma, freteCents: entrega.preco_cents });
 
-    const itensPedido = itens.map((i) => ({
-      produto_id: i.produto.id, nome: i.produto.nome, slug: i.produto.slug,
-      cor: i.cor, variacao: i.variacao, personalizacao: i.personalizacao, personalizacoes: i.personalizacoes,
-      quantidade: i.quantidade, preco_cents: i.preco_cents,
-      imagem: lerJson(i.produto.imagens)[0] ? `/uploads/${lerJson(i.produto.imagens)[0]}` : '',
-    }));
+    const itensPedido = itensDoPedido(itens);
     const codigo = gerarCodigo('DFR');
     const cliente = clienteLogado(req);
 

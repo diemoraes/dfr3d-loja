@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { db, ehMysql, dataHoraLocal, gerarCodigo, produtoPublico, registrarHistorico, atualizarStatusPedido, lerJson, lerAjuste, salvarAjuste, STATUS_PEDIDO, STATUS_ENCOMENDA } from '../db.js';
 import { sendJson, readJson, HttpError, limpar, soDigitos, exigir, slugify, serveFile, redirect } from '../http.js';
-import { login, logoutCookie, estaLogado, exigirAdmin } from '../auth.js';
+import { login, logoutCookie, usuarioLogado, exigirAdmin } from '../auth.js';
 import { emitir } from '../eventos.js';
 import { salvarImagem, salvarImagemBuffer, apagarImagem, privadoDir } from '../uploads.js';
 import { mpAtivo, criarPagamento } from '../mercadopago.js';
@@ -52,6 +52,8 @@ function dadosProduto(b) {
     .filter((c) => c.rotulo);
   exigir(persCampos.length <= 6, 'No máximo 6 campos de personalização por produto.');
   exigir(new Set(persCampos.map((c) => c.rotulo)).size === persCampos.length, 'Há campos de personalização com o mesmo rótulo.');
+  const revenda = b.preco_revenda === undefined || b.preco_revenda === null || String(b.preco_revenda).trim() === '' ? null : reais(b.preco_revenda);
+  exigir(revenda === null || (Number.isFinite(revenda) && revenda > 0), 'Preço para revendedora inválido.');
   const tiktokId = limpar(b.tiktok_item_id, 30).trim();
   exigir(!tiktokId || /^\d+$/.test(tiktokId), 'Código do produto no TikTok Shop inválido (só números).');
   return {
@@ -78,10 +80,11 @@ function dadosProduto(b) {
     tiktok_item_id: tiktokId,
     promo_pct: Math.min(Math.max(Math.floor(Number(b.promo_pct) || 0), 0), 90),
     promo_ate: /^\d{4}-\d{2}-\d{2}$/.test(b.promo_ate || '') ? b.promo_ate : '',
+    preco_revenda_cents: revenda,
   };
 }
 const CAMPOS = ['nome', 'descricao', 'categoria', 'preco_cents', 'estoque', 'prazo_dias', 'cores', 'peso_g', 'largura_cm', 'altura_cm', 'comprimento_cm',
-  'ativo', 'destaque', 'variacoes', 'variacao_rotulo', 'personalizacao', 'personalizacao_max', 'personalizacao_campos', 'ml_item_id', 'tiktok_item_id', 'promo_pct', 'promo_ate'];
+  'ativo', 'destaque', 'variacoes', 'variacao_rotulo', 'personalizacao', 'personalizacao_max', 'personalizacao_campos', 'ml_item_id', 'tiktok_item_id', 'promo_pct', 'promo_ate', 'preco_revenda_cents'];
 
 function slugUnico(base, ignorarId = 0) {
   let slug = slugify(base), n = 2;
@@ -91,11 +94,12 @@ function slugUnico(base, ignorarId = 0) {
 
 function produtoAdmin(p) {
   return { ...produtoPublico(p), ativo: p.ativo === 1, peso_g: p.peso_g, largura_cm: p.largura_cm, altura_cm: p.altura_cm,
-    comprimento_cm: p.comprimento_cm, arquivos_imagens: lerJson(p.imagens), variacoes_brutas: lerJson(p.variacoes), promo_pct_config: p.promo_pct, promo_ate_config: p.promo_ate, cores_texto: p.cores, preco_base_cents: p.preco_cents, ml_item_id: p.ml_item_id, tiktok_item_id: p.tiktok_item_id || '' };
+    comprimento_cm: p.comprimento_cm, arquivos_imagens: lerJson(p.imagens), variacoes_brutas: lerJson(p.variacoes), promo_pct_config: p.promo_pct, promo_ate_config: p.promo_ate, cores_texto: p.cores, preco_base_cents: p.preco_cents, ml_item_id: p.ml_item_id, tiktok_item_id: p.tiktok_item_id || '', preco_revenda_cents: p.preco_revenda_cents };
 }
 
 function pedidoAdmin(p) {
   return { ...p, itens: lerJson(p.itens), status_nome: STATUS_PEDIDO[p.status] || p.status,
+    vendedor_nome: p.vendedor_id ? db.prepare('SELECT nome FROM usuarios WHERE id = ?').get(p.vendedor_id)?.nome || '' : '',
     historico: db.prepare('SELECT * FROM historico WHERE pedido_id = ? ORDER BY id').all(p.id) };
 }
 const buscarPedido = (id) => {
@@ -116,12 +120,12 @@ export function rotasAdmin(r) {
   r.post('/api/admin/login', async (req, res) => {
     const b = await readJson(req);
     await exigirCaptcha(req, b);
-    const cookie = login(req, b.senha);
-    emitir('admin:login', { ip: req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress, navegador: String(req.headers['user-agent'] || '').slice(0, 160) });
-    sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookie });
+    const { cookie, usuario } = login(req, b.usuario, b.senha);
+    emitir('admin:login', { nome: usuario.nome, ip: req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress, navegador: String(req.headers['user-agent'] || '').slice(0, 160) });
+    sendJson(res, 200, { ok: true, usuario }, { 'Set-Cookie': cookie });
   });
   r.post('/api/admin/logout', (req, res) => sendJson(res, 200, { ok: true }, { 'Set-Cookie': logoutCookie() }));
-  r.get('/api/admin/me', (req, res) => sendJson(res, 200, { logado: estaLogado(req), pagamento_online: mpAtivo(), etiqueta: etiquetaAtiva(), ml: ML.mlConectado(), tiktok: TT.ttConectado() }));
+  r.get('/api/admin/me', (req, res) => sendJson(res, 200, { usuario: usuarioLogado(req), pagamento_online: mpAtivo(), etiqueta: etiquetaAtiva(), ml: ML.mlConectado(), tiktok: TT.ttConectado() }));
 
   // ---------- Resumo ----------
   r.get('/api/admin/resumo', (req, res) => {
@@ -132,8 +136,9 @@ export function rotasAdmin(r) {
     const encomendasNovas = db.prepare("SELECT COUNT(*) n FROM encomendas WHERE status = 'nova'").get().n;
     const avaliacoesPendentes = db.prepare('SELECT COUNT(*) n FROM avaliacoes WHERE aprovada = 0').get().n;
     const perguntasPendentes = db.prepare("SELECT COUNT(*) n FROM perguntas WHERE resposta = ''").get().n;
+    const revendaPendentes = db.prepare("SELECT COUNT(*) n FROM revenda_pedidos WHERE status = 'pendente'").get().n;
     const estoqueBaixo = db.prepare('SELECT id, nome, estoque FROM produtos WHERE ativo = 1 AND estoque IS NOT NULL AND estoque <= 2 ORDER BY estoque').all();
-    sendJson(res, 200, { porStatus, statusNomes: STATUS_PEDIDO, vendasMes, encomendasNovas, avaliacoesPendentes, perguntasPendentes, estoqueBaixo });
+    sendJson(res, 200, { porStatus, statusNomes: STATUS_PEDIDO, vendasMes, encomendasNovas, avaliacoesPendentes, perguntasPendentes, revendaPendentes, estoqueBaixo });
   });
 
   // ---------- Produtos ----------

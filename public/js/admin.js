@@ -33,46 +33,7 @@
 
   // ---------- Login ----------
   function telaLogin() {
-    $('#app').innerHTML = `<div class="login"><form class="caixa" id="form-login">
-      <img src="/img/logo-transparente.png" alt="DFR 3D Impressão">
-      <div id="erro-login"></div>
-      <div class="campo"><label for="senha">Senha do painel</label><input id="senha" type="password" autocomplete="current-password" autofocus></div>
-      <div class="campo" id="captcha"><p class="suave" style="font-size:.85rem">Carregando verificação…</p></div>
-      <button class="btn bloco"><span>Entrar</span></button></form></div>`;
-    let captcha = { tipo: 'imagem' }, tokenTurnstile = '';
-    async function carregarCaptcha() {
-      captcha = await api('/api/admin/captcha').catch(() => ({ tipo: 'erro' }));
-      const el = $('#captcha');
-      if (captcha.tipo === 'turnstile') {
-        el.innerHTML = '<div id="cf-turnstile"></div>';
-        const montar = () => window.turnstile.render('#cf-turnstile', { sitekey: captcha.site_key, theme: 'dark', language: 'pt-br',
-          callback: (t) => { tokenTurnstile = t; }, 'expired-callback': () => { tokenTurnstile = ''; } });
-        if (window.turnstile) montar();
-        else { const sc = document.createElement('script'); sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; sc.async = true; sc.onload = montar; document.head.append(sc); }
-      } else if (captcha.tipo === 'imagem') {
-        el.innerHTML = `<label for="captcha-resp">Digite o código da imagem</label>
-          <div style="display:flex;gap:.6rem;align-items:center;margin-bottom:.5rem">
-            <img src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(captcha.svg)}" alt="Código de verificação" width="200" height="64" style="border-radius:10px;border:1px solid var(--linha)">
-            <button type="button" class="btn pequeno contorno" id="novo-captcha" title="Gerar outro código" aria-label="Gerar outro código"><span>↻</span></button>
-          </div>
-          <input id="captcha-resp" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" placeholder="5 letras/números" style="text-transform:uppercase;letter-spacing:.2em">`;
-        $('#novo-captcha').onclick = carregarCaptcha;
-      } else {
-        el.innerHTML = '<div class="aviso erro">Não foi possível carregar a verificação. Recarregue a página.</div>';
-      }
-    }
-    carregarCaptcha();
-    $('#form-login').onsubmit = async (e) => {
-      e.preventDefault();
-      const corpo = { senha: $('#senha').value };
-      if (captcha.tipo === 'turnstile') corpo.turnstile = tokenTurnstile;
-      else { corpo.captcha_token = captcha.token; corpo.captcha_resposta = $('#captcha-resp')?.value; }
-      try { await api('/api/admin/login', { method: 'POST', body: corpo }); iniciar(); }
-      catch (err) {
-        $('#erro-login').innerHTML = `<div class="aviso erro">${esc(err.message)}</div>`;
-        if (captcha.tipo === 'turnstile') { window.turnstile?.reset(); tokenTurnstile = ''; } else carregarCaptcha();
-      }
-    };
+    LoginPainel.mostrar($('#app'), (u) => (u.papel === 'socio' ? iniciar() : location.replace('/vendas')));
   }
 
   let aba = location.hash.slice(1).split('?')[0] || 'resumo';
@@ -81,7 +42,8 @@
 
   async function iniciar() {
     const me = await api('/api/admin/me');
-    if (!me.logado) return telaLogin();
+    if (!me.usuario) return telaLogin();
+    if (me.usuario.papel !== 'socio') return location.replace('/vendas');
     pagamentoOnline = me.pagamento_online; etiquetaAtiva = me.etiqueta;
     $('#app').innerHTML = `<div class="admin">
       <aside>
@@ -89,6 +51,7 @@
         <button data-aba="resumo">Resumo</button>
         <button data-aba="pedidos">Pedidos <span class="badge" id="b-pedidos" hidden></span></button>
         <button data-aba="encomendas">Encomendas <span class="badge" id="b-encomendas" hidden></span></button>
+        <button data-aba="revenda">Revenda <span class="badge" id="b-revenda" hidden></span></button>
         <button data-aba="perguntas">Perguntas <span class="badge" id="b-perguntas" hidden></span></button>
         <button data-aba="produtos">Produtos</button>
         <button data-aba="clientes">Clientes</button>
@@ -98,7 +61,7 @@
         <button data-aba="avaliacoes">Avaliações <span class="badge" id="b-avaliacoes" hidden></span></button>
         <button data-aba="integracoes">Integrações</button>
         <button data-aba="configuracoes">⚙️ Configurações</button>
-        <div class="rodape-menu"><a href="/" target="_blank">Ver loja ↗</a><a href="#" id="sair">Sair</a></div>
+        <div class="rodape-menu"><span class="suave" style="font-size:.85rem;padding:.4rem .9rem">Olá, ${esc(me.usuario.nome)}</span><a href="/vendas">🧾 PDV</a><a href="/" target="_blank">Ver loja ↗</a><a href="#" id="sair">Sair</a></div>
       </aside>
       <section class="conteudo" id="conteudo"></section></div>`;
     $('aside').onclick = (e) => { const b = e.target.closest('[data-aba]'); if (b) irPara(b.dataset.aba); };
@@ -109,7 +72,7 @@
   function irPara(nova) {
     aba = nova; location.hash = nova;
     document.querySelectorAll('aside [data-aba]').forEach((b) => b.classList.toggle('ativo', b.dataset.aba === nova));
-    ({ resumo, pedidos, encomendas, perguntas, produtos, clientes, blog, site, cupons, avaliacoes, integracoes, configuracoes }[nova] || resumo)().catch?.((e) => toast(e.message));
+    ({ resumo, pedidos, encomendas, revenda, perguntas, produtos, clientes, blog, site, cupons, avaliacoes, integracoes, configuracoes }[nova] || resumo)().catch?.((e) => toast(e.message));
   }
 
   async function atualizarBadges() {
@@ -119,6 +82,7 @@
     const be = $('#b-encomendas'); if (be) { be.hidden = !r.encomendasNovas; be.textContent = r.encomendasNovas; }
     const bq = $('#b-perguntas'); if (bq) { bq.hidden = !r.perguntasPendentes; bq.textContent = r.perguntasPendentes; }
     const ba = $('#b-avaliacoes'); if (ba) { ba.hidden = !r.avaliacoesPendentes; ba.textContent = r.avaliacoesPendentes; }
+    const br = $('#b-revenda'); if (br) { br.hidden = !r.revendaPendentes; br.textContent = r.revendaPendentes; }
     return r;
   }
 
@@ -137,12 +101,15 @@
         <button class="caixa" data-ir="pedidos" data-status="em_producao"><div class="suave">Em produção</div><div class="valor">${n('em_producao')}</div></button>
         <button class="caixa" data-ir="pedidos" data-status="aguardando_pagamento"><div class="suave">Aguardando pagamento</div><div class="valor">${n('aguardando_pagamento')}</div></button>
         <button class="caixa" data-ir="encomendas"><div class="suave">Encomendas novas</div><div class="valor vermelho">${r.encomendasNovas}</div></button>
+        <button class="caixa" data-ir="revenda"><div class="suave">Revenda pendente</div><div class="valor vermelho">${r.revendaPendentes}</div></button>
         <button class="caixa" data-ir="perguntas"><div class="suave">Perguntas sem resposta</div><div class="valor vermelho">${r.perguntasPendentes}</div></button>
         <button class="caixa" data-ir="avaliacoes"><div class="suave">Avaliações para aprovar</div><div class="valor">${r.avaliacoesPendentes}</div></button>
       </div>
       ${r.estoqueBaixo.length ? `<div class="caixa"><h3>Estoque baixo</h3>${r.estoqueBaixo.map((p) => `<div>${esc(p.nome)}: <strong>${p.estoque}</strong></div>`).join('')}</div>` : ''}`;
     c.querySelectorAll('[data-ir]').forEach((b) => b.onclick = () => { filtroStatus = b.dataset.status || ''; irPara(b.dataset.ir); });
   }
+
+  const FORMAS_PDV = { dinheiro: 'Dinheiro', pix: 'Pix', credito: 'Cartão de crédito', debito: 'Cartão de débito' };
 
   // ---------- Pedidos ----------
   let filtroStatus = '', buscaPedido = '';
@@ -160,7 +127,7 @@
       ${lista.length ? `<div class="tabela-wrap"><table><thead><tr><th>Pedido</th><th>Cliente</th><th>Itens</th><th>Entrega</th><th>Total</th><th>Status</th></tr></thead><tbody>
         ${lista.map((p) => `<tr data-id="${p.id}">
           <td><strong>${esc(p.codigo)}</strong><div class="suave" style="font-size:.8rem">${data(p.criado_em)}</div></td>
-          <td>${esc(p.cliente_nome)}${p.origem === 'encomenda' ? ' <span class="suave">· encomenda</span>' : ''}</td>
+          <td>${esc(p.cliente_nome)}${p.origem === 'encomenda' ? ' <span class="suave">· encomenda</span>' : p.origem === 'pdv' ? ' <span class="suave">· PDV</span>' : ''}</td>
           <td>${p.itens.reduce((s, i) => s + i.quantidade, 0)} item(ns)</td>
           <td>${p.entrega_tipo === 'retirada' ? 'Retirada' : esc(p.entrega_servico)}</td>
           <td><strong>${brl(p.total_cents)}</strong></td>
@@ -183,7 +150,8 @@
         <dt>Cliente</dt><dd>${esc(p.cliente_nome)}</dd>
         <dt>E-mail</dt><dd><a href="mailto:${esc(p.cliente_email)}">${esc(p.cliente_email)}</a></dd>
         <dt>WhatsApp</dt><dd>${esc(p.cliente_telefone)} ${zap ? `· <a href="${zap}" target="_blank" rel="noopener">abrir conversa</a>` : ''}</dd>
-        <dt>Pagamento</dt><dd>${p.forma_pagamento === 'pix' ? 'Pix (com desconto)' : p.forma_pagamento === 'cartao' ? 'Cartão/boleto' : 'Combinar (sem Mercado Pago)'}${p.cupom ? ` · cupom <b>${esc(p.cupom)}</b>` : ''}</dd>
+        <dt>Pagamento</dt><dd>${p.origem === 'pdv' ? esc(FORMAS_PDV[p.forma_pagamento] || p.forma_pagamento) + ' (no balcão)' : p.forma_pagamento === 'pix' ? 'Pix (com desconto)' : p.forma_pagamento === 'cartao' ? 'Cartão/boleto' : 'Combinar (sem Mercado Pago)'}${p.cupom ? ` · cupom <b>${esc(p.cupom)}</b>` : ''}</dd>
+        ${p.vendedor_nome ? `<dt>Vendido por</dt><dd>${esc(p.vendedor_nome)} (PDV)</dd>` : ''}
         <dt>Entrega</dt><dd><strong>${esc(p.entrega_servico)}</strong><br>${end}</dd>
         ${p.observacoes ? `<dt>Observações</dt><dd style="white-space:pre-line">${esc(p.observacoes)}</dd>` : ''}
         ${p.mp_payment_id ? `<dt>Mercado Pago</dt><dd>Pagamento ${esc(p.mp_payment_id)} · ${esc(p.pagamento_status)} (${esc(p.pagamento_metodo)})</dd>` : ''}
@@ -260,6 +228,54 @@
   });
 
   // ---------- Encomendas ----------
+  // ---------- Revenda (encomendas da vendedora pelo preço de revenda) ----------
+  let filtroRevenda = '';
+  async function revenda() {
+    const c = $('#conteudo');
+    const { pedidos: todos, statusNomes } = await api('/api/vendas/revenda');
+    atualizarBadges();
+    const lista = todos.filter((r) => !filtroRevenda || r.status === filtroRevenda);
+    const qtd = (r) => r.itens.reduce((s, i) => s + i.quantidade, 0);
+    c.innerHTML = `
+      <div class="cabecalho"><h1>Revenda</h1>
+        <select id="filtro-rev" style="width:auto"><option value="">Todos os status</option>${Object.entries(statusNomes).map(([k, v]) => `<option value="${k}" ${k === filtroRevenda ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <p class="ajuda" style="margin-top:-.8rem">Encomendas que a vendedora faz em /vendas, pelo preço de revenda (cadastrado na ficha de cada produto).</p>
+      ${lista.length ? `<div class="tabela-wrap"><table><thead><tr><th>Encomenda</th><th>Vendedora</th><th>Itens</th><th>Total (revenda)</th><th>Status</th></tr></thead><tbody>
+        ${lista.map((r) => `<tr data-id="${r.id}">
+          <td><strong>${esc(r.codigo)}</strong><div class="suave" style="font-size:.8rem">${data(r.criado_em)}</div></td>
+          <td>${esc(r.vendedora)}</td><td>${qtd(r)} item(ns)</td><td><strong>${brl(r.total_cents)}</strong></td>
+          <td><span class="status-pedido st-${r.status}">${esc(r.status_nome)}</span></td></tr>`).join('')}
+      </tbody></table></div>` : '<div class="caixa vazio"><p class="suave">Nenhuma encomenda de revenda por aqui.</p></div>'}`;
+    $('#filtro-rev').onchange = (e) => { filtroRevenda = e.target.value; revenda(); };
+    c.querySelectorAll('tbody tr').forEach((tr) => tr.onclick = () => abrirRevenda(todos.find((r) => r.id === Number(tr.dataset.id)), statusNomes));
+  }
+
+  function abrirRevenda(r, statusNomes) {
+    const loja = r.itens.reduce((s, i) => s + (i.preco_loja_cents || 0) * i.quantidade, 0);
+    abrirGaveta(`
+      <span class="etiqueta">Revenda · ${esc(r.vendedora)}</span><h2>${esc(r.codigo)}</h2>
+      <p><span class="status-pedido st-${r.status}">${esc(r.status_nome)}</span> <span class="suave" style="font-size:.85rem">· pedido em ${data(r.criado_em)} · atualizado ${data(r.atualizado_em)}</span></p>
+      <div class="caixa" style="padding:1rem">
+        <div class="mini-itens">${r.itens.map((i) => `<div class="item-carrinho"><div class="mini">${foto(i.imagem)}</div><div>${esc(i.nome)}${[i.variacao, i.cor].filter(Boolean).map((x) => ` <strong class="vermelho">· ${esc(x)}</strong>`).join('')}<div class="suave">${i.quantidade}× ${brl(i.preco_cents)} <span style="font-size:.8rem">(loja ${brl(i.preco_loja_cents)})</span></div></div><span>${brl(i.preco_cents * i.quantidade)}</span></div>`).join('')}</div>
+        <div class="resumo" style="position:static">
+          <div class="linha"><span>Na loja sairia</span><span>${brl(loja)}</span></div>
+          <div class="linha total"><span>Total revenda</span><span>${brl(r.total_cents)}</span></div></div>
+      </div>
+      ${r.observacoes ? `<dl class="dados" style="margin-top:1rem"><dt>Observações</dt><dd style="white-space:pre-line">${esc(r.observacoes)}</dd></dl>` : ''}
+      <form id="form-revenda" style="margin-top:1.2rem">
+        <div class="campo"><label for="rev-status">Status</label><select id="rev-status">${Object.entries(statusNomes).map(([k, v]) => `<option value="${k}" ${k === r.status ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+        <div class="campo"><label for="rev-resposta">Recado para a vendedora <span class="suave">(ela vê no histórico)</span></label><textarea id="rev-resposta" style="min-height:70px" placeholder="Ex.: fica pronto na quinta; a cor azul acabou, mandamos preto.">${esc(r.resposta)}</textarea></div>
+        <div class="acoes-gaveta"><button class="btn"><span>Salvar</span></button></div>
+      </form>`);
+    $('#form-revenda').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await api('/api/admin/revenda/' + r.id, { method: 'PUT', body: { status: $('#rev-status').value, resposta: $('#rev-resposta').value } });
+        toast('Encomenda atualizada.'); fecharGaveta(); revenda();
+      } catch (err) { toast(err.message); }
+    };
+  }
+
   async function encomendas() {
     const c = $('#conteudo');
     const { encomendas: lista, statusNomes } = await api('/api/admin/encomendas');
@@ -418,6 +434,8 @@
           <div class="campo"><label for="p-cat">Categoria</label><input id="p-cat" value="${esc(p.categoria)}" placeholder="Ex.: Decoração" list="cats"></div>
           <div class="campo"><label for="p-prazo">Dias p/ produzir</label><input id="p-prazo" type="number" min="0" value="${p.prazo_dias}"></div>
         </div>
+        <div class="campo"><label for="p-revenda">Preço para a revendedora (R$) <span class="suave">(opcional — só quem tem preço aparece para a vendedora encomendar)</span></label><input id="p-revenda" inputmode="decimal" value="${reaisTexto(p.preco_revenda_cents)}" placeholder="Ex.: 40,00">
+          <div class="ajuda">Com opções de preço diferente, vale para a opção mais barata e as outras seguem a mesma proporção.</div></div>
         <datalist id="cats">${menuCategorias.map((m) => `<option>${esc(m.nome)}`).join("")}</datalist>
         <div class="campo"><label for="p-desc">Descrição</label><textarea id="p-desc">${esc(p.descricao)}</textarea></div>
         <div class="campo"><label for="p-cores">Cores disponíveis <span class="suave">(separe por vírgula; deixe vazio se não tiver escolha)</span></label><input id="p-cores" value="${esc(p.cores_texto)}" placeholder="Preto, Branco, Vermelho"></div>
@@ -513,7 +531,7 @@
         descricao: $('#p-desc').value, cores: $('#p-cores').value, estoque: $('#p-sob').checked ? '' : $('#p-estoque').value,
         peso_g: $('#p-peso').value, largura_cm: $('#p-larg').value, altura_cm: $('#p-alt').value, comprimento_cm: $('#p-comp').value,
         ativo: $('#p-ativo').checked, destaque: $('#p-dest').checked,
-        promo_pct: $('#p-promo').value, promo_ate: $('#p-promo-ate').value,
+        promo_pct: $('#p-promo').value, promo_ate: $('#p-promo-ate').value, preco_revenda: $('#p-revenda').value,
         variacao_rotulo: $('#p-var-rot').value,
         personalizacao_campos: [...document.querySelectorAll('#pers-campos .pers')].map((l) => ({ rotulo: l.querySelector('[name=pr]').value, max: l.querySelector('[name=pm]').value, obrigatorio: l.querySelector('[name=po]').checked })).filter((c) => c.rotulo.trim()), ml_item_id: $('#p-ml').value, tiktok_item_id: $('#p-tiktok').value,
         variacoes: [...document.querySelectorAll('#variacoes .var')].map((l) => ({ nome: l.querySelector('[name=vn]').value, preco: l.querySelector('[name=vp]').value })).filter((v) => v.nome.trim()),
@@ -873,7 +891,7 @@
     };
     const pronto = (s) => s.campos.filter((f) => f.tipo === 'segredo' || ['MP_ACCESS_TOKEN', 'CEP_ORIGEM', 'GOOGLE_CLIENT_ID', 'ML_CLIENT_ID', 'TELEGRAM_CHAT_ID'].includes(f.chave)).some((f) => f.definido);
     c.innerHTML = `<div class="cabecalho"><h1>Configurações</h1><span class="suave">Tudo é salvo na hora, sem reiniciar a loja.</span></div>
-      <nav class="indice-cfg">${d.secoes.map((s) => `<a href="#sec-${s.id}" data-ir-sec="${s.id}">${s.icone} ${esc(s.titulo.split(' — ')[0])}</a>`).join('')}<a href="#sec-seguranca" data-ir-sec="seguranca">🔑 Senha</a></nav>
+      <nav class="indice-cfg">${d.secoes.map((s) => `<a href="#sec-${s.id}" data-ir-sec="${s.id}">${s.icone} ${esc(s.titulo.split(' — ')[0])}</a>`).join('')}<a href="#sec-seguranca" data-ir-sec="seguranca">🔑 Sua senha</a><a href="#sec-usuarios" data-ir-sec="usuarios">👥 Usuários</a></nav>
       ${d.secoes.map((s) => `<form class="caixa secao-cfg" id="sec-${s.id}" data-secao="${s.id}">
         <div class="cab-cfg"><h3 style="margin:0">${s.icone} ${esc(s.titulo)}</h3>
           ${['loja', 'remetente', 'analytics', 'backup'].includes(s.id) ? '' : `<span class="status-pedido ${pronto(s) ? 'st-entregue' : 'st-nova'}">${pronto(s) ? 'Configurado' : 'Pendente'}</span>`}
@@ -885,15 +903,20 @@
           <span class="resultado-cfg" id="res-${s.id}"></span></div>
       </form>`).join('')}
       <form class="caixa secao-cfg" id="sec-seguranca">
-        <h3 style="margin:0">🔑 Senha do painel</h3>
-        <p class="ajuda" style="margin:.4rem 0 1rem">${d.senha_trocada_em ? `Trocada em ${new Date(d.senha_trocada_em).toLocaleString('pt-BR')}.` : 'Você ainda usa a senha do primeiro acesso (ADMIN_PASSWORD da Hostinger). Troque por uma só sua.'} Trocar a senha desconecta outros aparelhos.</p>
+        <h3 style="margin:0">🔑 Sua senha (${esc(d.usuario.nome)} · usuário <code>${esc(d.usuario.usuario)}</code>)</h3>
+        <p class="ajuda" style="margin:.4rem 0 1rem">${d.senha_trocada_em ? `Trocada em ${new Date(d.senha_trocada_em).toLocaleString('pt-BR')}.` : 'Você ainda entra com a senha antiga do painel, que os sócios compartilham. Defina uma só sua (a “senha atual” é essa senha antiga).'} Trocar a senha desconecta seus outros aparelhos.</p>
         <div class="linha-campos" style="--cols:3">
           <div class="campo"><label for="s-atual">Senha atual</label><input id="s-atual" type="password" autocomplete="current-password"></div>
           <div class="campo"><label for="s-nova">Nova senha</label><input id="s-nova" type="password" autocomplete="new-password" placeholder="10+ caracteres, letras e números"></div>
           <div class="campo"><label for="s-conf">Repita a nova senha</label><input id="s-conf" type="password" autocomplete="new-password"></div>
         </div>
         <div class="acoes-gaveta" style="margin-top:.4rem;align-items:center"><button class="btn pequeno"><span>Trocar senha</span></button><span class="resultado-cfg" id="res-seguranca"></span></div>
-      </form>`;
+      </form>
+      <div class="caixa secao-cfg" id="sec-usuarios">
+        <h3 style="margin:0">👥 Usuários do painel e do PDV</h3>
+        <p class="ajuda" style="margin:.4rem 0 1rem">Sócios usam o painel completo e o PDV. A vendedora entra em <a href="/vendas">/vendas</a> (PDV e encomendas de revenda) e só consegue entrar depois que você definir a senha dela aqui.</p>
+        <div id="lista-usuarios"><p class="carregando">Carregando…</p></div>
+      </div>`;
 
     // Busca de endereço por CEP no remetente da etiqueta. O CEP das etiquetas é o de "Frete e retirada" (CEP_ORIGEM);
     // este campo é só um atalho e não é salvo: preenche rua, bairro, cidade e UF, que a pessoa pode ajustar antes de salvar.
@@ -942,6 +965,26 @@
         b.disabled = false;
       });
     });
+
+    async function carregarUsuarios() {
+      const lista = await api('/api/admin/usuarios');
+      $('#lista-usuarios').innerHTML = lista.map((u) => `<form class="linha-campos" data-usuario="${u.id}" style="--cols:4;align-items:end;border-top:1px solid var(--linha);padding-top:.8rem">
+          <div class="campo"><strong>${esc(u.nome)}</strong> <span class="suave">· ${u.papel === 'socio' ? 'Sócio' : 'Vendedora'}</span>
+            <div class="ajuda">Usuário <code>${esc(u.usuario)}</code> · ${u.senha_definida_em ? `senha definida em ${new Date(u.senha_definida_em).toLocaleString('pt-BR')}` : u.papel === 'socio' ? 'usa a senha antiga do painel' : '<b>sem senha (não consegue entrar)</b>'}</div></div>
+          <div class="campo"><input name="senha" type="password" autocomplete="new-password" placeholder="Nova senha (10+, letras e números)"></div>
+          <div class="campo"><label class="toggle"><input type="checkbox" name="ativo" ${u.ativo ? 'checked' : ''} ${u.id === d.usuario.id ? 'disabled' : ''}> Acesso ativo</label></div>
+          <div class="campo"><button class="btn pequeno"><span>Salvar</span></button> <span class="resultado-cfg"></span></div>
+        </form>`).join('');
+      $('#lista-usuarios').querySelectorAll('form').forEach((f) => f.onsubmit = async (e) => {
+        e.preventDefault();
+        const corpo = { ativo: f.ativo.checked };
+        if (f.senha.value) corpo.senha = f.senha.value;
+        const res = f.querySelector('.resultado-cfg');
+        try { await api('/api/admin/usuarios/' + f.dataset.usuario, { method: 'PUT', body: corpo }); toast('Usuário salvo.'); carregarUsuarios(); }
+        catch (err) { res.className = 'resultado-cfg erro'; res.textContent = err.message; }
+      });
+    }
+    carregarUsuarios().catch((e) => toast(e.message));
 
     $('#sec-seguranca').onsubmit = async (e) => {
       e.preventDefault();

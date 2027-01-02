@@ -52,6 +52,28 @@ export function carregarItens(itensCliente) {
   return itens;
 }
 
+/** Itens validados (carregarItens) no formato gravado em pedidos.itens. */
+export function itensDoPedido(itens) {
+  return itens.map((i) => ({
+    produto_id: i.produto.id, nome: i.produto.nome, slug: i.produto.slug,
+    cor: i.cor, variacao: i.variacao, personalizacao: i.personalizacao, personalizacoes: i.personalizacoes,
+    quantidade: i.quantidade, preco_cents: i.preco_cents,
+    imagem: lerJson(i.produto.imagens)[0] ? `/uploads/${lerJson(i.produto.imagens)[0]}` : '',
+  }));
+}
+
+/**
+ * Preço para a vendedora (sem promoção). null = produto sem preço de revenda.
+ * O preço cadastrado vale para o produto (ou a opção mais barata); as outras opções seguem a mesma proporção.
+ */
+export function precoRevenda(produto, variacao = '') {
+  const base = produto.preco_revenda_cents;
+  if (base === null || base === undefined) return null;
+  const v = lerJson(produto.variacoes).find((x) => x.nome === variacao);
+  if (!v || !produto.preco_cents) return base;
+  return Math.round(v.preco_cents * base / produto.preco_cents);
+}
+
 export function subtotalDe(itens) {
   return itens.reduce((s, i) => s + i.preco_cents * i.quantidade, 0);
 }
