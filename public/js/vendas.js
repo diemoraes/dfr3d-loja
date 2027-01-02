@@ -334,7 +334,8 @@
 
   // ---------- PDV ----------
   const FORMAS_PDV = { dinheiro: 'Dinheiro', pix: 'Pix (nossa chave)', credito: 'Crédito (maquininha)', debito: 'Débito (maquininha)' };
-  let carrinhoRecolhido = false; // o carrinho do PDV pode ser retraído para liberar a tela
+  let carrinhoRecolhido = matchMedia('(min-width: 901px)').matches; // no computador começa fechado: abre pelo ícone do carrinho no topo
+  let ultimoNItens = 0; // o carrinho do PDV pode ser retraído para liberar a tela
   let formaPdv = '', cupomPdv = '', descontoCupom = 0, clientePdv = null, sinalAtivo = false, ultimoTotal = 0;
   const reaisInput = (c) => (c / 100).toFixed(2).replace('.', ',');
   /** Saldo que fica para a retirada quando é sinal (atualiza com o total da venda). */
@@ -413,12 +414,12 @@
     catalogo = lista;
     const totalHoje = historico.hoje.reduce((s, h) => s + h.total, 0), nHoje = historico.hoje.reduce((s, h) => s + h.n, 0);
     c.innerHTML = `
-      <div class="cabecalho"><h1>PDV</h1><input id="busca" type="search" placeholder="Buscar produto" style="width:260px" autocomplete="off"></div>
+      <div class="cabecalho cabecalho-pdv"><h1>PDV</h1><input id="busca" type="search" placeholder="Buscar produto" style="width:260px" autocomplete="off"></div>
       ${socio ? '' : '<p class="ajuda" style="margin-top:-.8rem">Os valores são o seu preço de revenda. Cada venda entra no seu histórico de encomendas como <b>Entregue</b>.</p>'}
       <div class="pdv ${carrinhoRecolhido ? 'carrinho-fechado' : ''}" id="pdv-area">
         <div class="grade-pdv" id="grade"></div>
         <form class="caixa carrinho-pdv ${carrinhoRecolhido ? 'recolhido' : ''}" id="form-pdv">
-          <button type="button" class="cab-carrinho" id="retrair-carrinho" aria-expanded="${!carrinhoRecolhido}"><span>🛒 Meu carrinho <span class="suave" id="resumo-carrinho"></span></span><span class="seta" aria-hidden="true"></span></button>
+          <button type="button" class="cab-carrinho" id="retrair-carrinho" aria-expanded="${!carrinhoRecolhido}"><span title="Retrair o carrinho">🛒 Meu carrinho <span class="suave" id="resumo-carrinho"></span></span><span class="seta" aria-hidden="true"></span></button>
           <div id="itens-pdv"></div>
           <div class="resumo" style="position:static" id="totais-pdv"></div>
           ${me.papel !== 'vendedora' ? `<div class="campo"><label for="pdv-cupom">Cupom</label><div class="copiar">
@@ -434,7 +435,7 @@
           <div class="campo"><label for="pdv-obs">Observação <span class="suave">(opcional)</span></label><input id="pdv-obs" autocomplete="off"></div>
           <button class="btn bloco" id="finalizar"><span>Finalizar venda</span></button>
         </form>
-        <button type="button" class="carrinho-alca" id="alca-carrinho" aria-label="Recolher o carrinho"><span class="a-seta" aria-hidden="true"></span><span>🛒</span><span class="a-rot">Meu carrinho</span><span class="a-n" id="a-n"></span></button>
+        <button type="button" class="carrinho-topo" id="alca-carrinho" aria-label="Abrir o carrinho" aria-expanded="${!carrinhoRecolhido}"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h2.4l2.2 11.2a1.6 1.6 0 0 0 1.6 1.3h8.1a1.6 1.6 0 0 0 1.6-1.2L20 7.5H6"/><circle cx="9.5" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/></svg><span class="a-n" id="a-n" hidden></span></button>
       </div>
       <h2 style="margin-top:2rem">Vendas de hoje ${socio ? '' : '(suas)'}</h2>
       <div class="cards-resumo">
@@ -473,7 +474,13 @@
             <div class="linha"><span><b>Fica com você</b></span><span><b>${falta ? '—' : brl(sub - rep)}</b></span></div>`;
         })()}`;
       const nItens = carrinho.pdv.reduce((n, i) => n + i.quantidade, 0);
-      $('#a-n').textContent = nItens || '';
+      const badge = $('#a-n');
+      badge.textContent = nItens; badge.hidden = !nItens;
+      if (nItens > ultimoNItens) { // avisa que entrou item: o selo dá um pulo
+        badge.classList.remove('pulo'); void badge.offsetWidth; badge.classList.add('pulo');
+        const ic = $('#alca-carrinho'); ic.classList.remove('balanca'); void ic.offsetWidth; ic.classList.add('balanca');
+      }
+      ultimoNItens = nItens;
       $('#resumo-carrinho').textContent = nItens ? `· ${nItens} ${nItens === 1 ? 'item' : 'itens'} · ${brl(Math.max(sub - descontoCupom - desc, 0))}` : '· vazio';
       atualizarSaldo(Math.max(sub - descontoCupom - desc, 0));
       barraVenda(c, 'pdv', '#form-pdv');
@@ -511,6 +518,7 @@
       $('#pdv-area').classList.toggle('carrinho-fechado', carrinhoRecolhido);
       $('#retrair-carrinho').setAttribute('aria-expanded', String(!carrinhoRecolhido));
       $('#alca-carrinho').setAttribute('aria-label', carrinhoRecolhido ? 'Abrir o carrinho' : 'Recolher o carrinho');
+      $('#alca-carrinho').setAttribute('aria-expanded', String(!carrinhoRecolhido));
     };
     $('#retrair-carrinho').onclick = () => { carrinhoRecolhido = !carrinhoRecolhido; aplicarRecolhido(); };
     $('#alca-carrinho').onclick = () => { carrinhoRecolhido = !carrinhoRecolhido; aplicarRecolhido(); };

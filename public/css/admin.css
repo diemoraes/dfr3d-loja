@@ -214,7 +214,7 @@ tbody tr:hover { background: var(--painel); }
 .cab-carrinho .seta { flex: none; width: .5rem; height: .5rem; border: solid currentColor; border-width: 0 2px 2px 0; border-radius: 1px; opacity: .7; transform: rotate(-135deg) translate(-2px, -2px); transition: transform .2s ease; }
 .carrinho-pdv.recolhido .cab-carrinho { padding-bottom: 0; }
 .carrinho-pdv.recolhido .cab-carrinho .seta { transform: rotate(45deg) translate(-2px, -2px); }
-.carrinho-pdv.recolhido > :not(.cab-carrinho) { display: none; }
+@media (max-width: 900px) { .carrinho-pdv.recolhido > :not(.cab-carrinho) { display: none; } }
 
 
 /* Menu lateral retraível: no computador recolhe para uma faixa só com ícones */
@@ -259,21 +259,23 @@ tbody tr:hover { background: var(--painel); }
   .menu-esconder::before { content: ''; width: .5rem; height: .5rem; border: solid currentColor; border-width: 0 2px 2px 0; border-radius: 1px; transform: rotate(45deg) translate(-2px, -2px); opacity: .8; }
 }
 
-/* Carrinho do PDV: no computador recolhe para a direita com uma alça na borda da tela */
-.carrinho-alca { display: none; }
+/* Carrinho do PDV no computador: ícone no topo (com o número de itens); ao clicar abre o painel logo abaixo dele e, ao retrair, volta para cima */
+.carrinho-topo { display: none; }
 @media (min-width: 901px) {
-  .pdv { transition: grid-template-columns .25s ease, gap .25s ease; }
-  .pdv .carrinho-pdv { overflow: hidden; min-width: 0; transition: opacity .2s ease, padding .25s ease; }
-  .pdv.carrinho-fechado { grid-template-columns: 1fr 0px; gap: 0; }
-  .pdv.carrinho-fechado .carrinho-pdv { padding: 0; border-width: 0; opacity: 0; visibility: hidden; }
-  .cab-carrinho { display: none; }
-  .carrinho-alca { display: flex; flex-direction: column; align-items: center; gap: .35rem; position: fixed; right: 0; top: 50%; transform: translateY(-50%); z-index: 65; width: 40px; padding: .7rem 0;
-    background: var(--grafite); color: #fff; border: 1px solid var(--linha); border-right: 0; border-radius: 13px 0 0 13px; cursor: pointer; font: inherit; }
-  .carrinho-alca:hover { background: var(--vermelho); border-color: var(--vermelho); }
-  .carrinho-alca .a-seta { width: .5rem; height: .5rem; border: solid currentColor; border-width: 0 0 2px 2px; border-radius: 1px; transform: translateX(-2px) rotate(-135deg); transition: transform .25s ease; }
-  .pdv.carrinho-fechado .carrinho-alca .a-seta { transform: translateX(2px) rotate(45deg); }
-  .carrinho-alca .a-n { font-size: .78rem; font-weight: 700; }
+  .cabecalho-pdv { padding-right: 70px; }
+  .pdv { grid-template-columns: minmax(0, 1fr); }
+  .carrinho-topo { display: grid; place-items: center; position: fixed; top: .9rem; right: 1.2rem; z-index: 90; width: 48px; height: 48px; background: var(--grafite); color: #fff; border: 1px solid var(--linha); border-radius: 14px; cursor: pointer; transition: background .15s, border-color .15s; }
+  .carrinho-topo:hover, .carrinho-topo[aria-expanded="true"] { background: #1c1c21; border-color: #fff; }
+  .carrinho-topo .a-n { position: absolute; top: -6px; right: -6px; min-width: 20px; height: 20px; padding: 0 5px; display: grid; place-items: center; background: var(--vermelho); color: #fff; border-radius: 999px; font-size: .75rem; font-weight: 700; border: 2px solid var(--fundo, #0a0a0c); }
+  .carrinho-topo .a-n[hidden] { display: none; }
+  .carrinho-topo .a-n.pulo { animation: pulo-selo .5s ease; }
+  .carrinho-topo.balanca svg { animation: balanca-carrinho .5s ease; }
+  .pdv .carrinho-pdv { position: fixed; top: 4.6rem; right: 1.2rem; z-index: 85; width: min(430px, calc(100vw - 2.4rem)); max-height: calc(100vh - 5.8rem); overflow-y: auto; margin: 0;
+    transform-origin: top right; box-shadow: 0 22px 60px rgba(0, 0, 0, .6); transition: transform .28s cubic-bezier(.2, .8, .2, 1), opacity .22s ease, visibility 0s; }
+  .pdv.carrinho-fechado .carrinho-pdv { transform: translateY(-1.2rem) scale(.3); opacity: 0; visibility: hidden; pointer-events: none; transition: transform .28s cubic-bezier(.4, 0, 1, 1), opacity .22s ease, visibility 0s .28s; }
 }
+@keyframes pulo-selo { 0% { transform: scale(1); } 40% { transform: scale(1.5); } 100% { transform: scale(1); } }
+@keyframes balanca-carrinho { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-14deg); } 60% { transform: rotate(10deg); } }
 
 /* PDV: cartão do produto com "Detalhes" e "Adicionar", e a ficha de detalhes */
 div.card-pdv { cursor: default; }
@@ -298,7 +300,6 @@ div.card-pdv { cursor: default; }
 .card-pdv .acoes-card { display: flex; gap: .35rem; margin-top: .4rem; }
 .card-pdv .acoes-card .btn { flex: 1; min-width: 0; justify-content: center; padding: .45rem 0; font-size: 1.1rem; line-height: 1; }
 
-.carrinho-alca .a-rot { writing-mode: vertical-rl; transform: rotate(180deg); font-size: .8rem; font-weight: 600; letter-spacing: .04em; white-space: nowrap; }
 .cor-encomenda { display: flex; align-items: center; gap: .5rem; margin-top: .4rem; font-size: .85rem; }
 .cor-encomenda select { width: auto; padding: .25rem .4rem; }
 
