@@ -42,6 +42,7 @@
         <button data-aba="pdv">🧾 PDV</button>
         ${vendedora ? '<button data-aba="revenda">📦 Encomendas</button>' : ''}
         <button data-aba="entregar">✅ A entregar <span class="badge" id="b-entregar" hidden></span></button>
+        ${vendedora ? '<button data-aba="producao">🗂️ Produção</button>' : ''}
         ${vendedora ? '<button data-aba="produtos">🏷️ Produtos</button>' : ''}
         ${vendedora ? '<button data-aba="perfil">👤 Meu perfil</button>' : ''}
         <button data-aba="senha">🔑 Senha</button>
@@ -53,7 +54,7 @@
     dicaInstalar();
     const pedida = location.hash.slice(1);
     contarAEntregar();
-    irPara(['pdv', 'senha', 'entregar'].includes(pedida) || (['revenda', 'perfil', 'produtos'].includes(pedida) && vendedora) ? pedida : (vendedora ? 'revenda' : 'pdv'));
+    irPara(['pdv', 'senha', 'entregar'].includes(pedida) || (['revenda', 'perfil', 'produtos', 'producao'].includes(pedida) && vendedora) ? pedida : (vendedora ? 'revenda' : 'pdv'));
   }
 
   // iPhone no Safari (ainda não instalado): ensina a "baixar como app"
@@ -89,7 +90,7 @@
   function irPara(nova) {
     aba = nova; history.replaceState(null, '', '#' + nova);
     document.querySelectorAll('aside [data-aba]').forEach((b) => b.classList.toggle('ativo', b.dataset.aba === nova));
-    ({ pdv, revenda, perfil, produtos, senha, entregar }[nova])().catch((e) => toast(e.message));
+    ({ pdv, revenda, perfil, produtos, producao, senha, entregar }[nova])().catch((e) => toast(e.message));
   }
 
   // ---------- Catálogo e escolha de opções (compartilhado entre PDV e revenda) ----------
@@ -607,6 +608,10 @@
   }
 
   // ---------- Minha senha ----------
+  // ---------- Produção (quadro, insumos, impressoras: public/js/producao.js) ----------
+  const producao = () => Producao.abrir({ api, esc, brl, data: (s) => (s ? new Date(s.replace(' ', 'T')).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : ''),
+    toast, abrirGaveta, fecharGaveta, conteudo: $('#conteudo'), produtosUrl: '/api/vendas/produtos', semImportar: true });
+
   // ---------- Produtos: a vendedora cadastra e edita (sem excluir) ----------
   const reduzirFoto = (arquivo) => new Promise((ok, falha) => {
     const img = new Image();
@@ -622,9 +627,11 @@
     img.src = URL.createObjectURL(arquivo);
   });
 
+  let categoriasLoja = [];
   async function produtos() {
     const c = $('#conteudo');
     const lista = await api('/api/vendas/produtos');
+    categoriasLoja = lista.map((p) => p.categoria);
     let termo = '';
     const linhas = () => {
       const t = semAcento(termo);
@@ -680,6 +687,7 @@
           <input id="nova-foto" type="file" accept="image/*" multiple style="margin-top:.5rem"></div>`}
         <div class="acoes-gaveta"><button class="btn"><span>${novo ? 'Criar produto' : 'Salvar'}</span></button></div>
       </form>`);
+    const catCampo = CategoriaCampo.montar($('#p-cat'), categoriasLoja);
     $('#p-sob').onchange = (e) => { $('#p-estoque').disabled = e.target.checked; if (!e.target.checked && !$('#p-estoque').value) $('#p-estoque').value = 1; };
     $('#nova-foto')?.addEventListener('change', async (ev) => {
       let atual = p;
@@ -691,6 +699,7 @@
     });
     $('#form-produto').onsubmit = async (ev) => {
       ev.preventDefault();
+      if (!catCampo.valida()) return toast('Categoria nova: clique em “Criar categoria” (ou escolha uma existente).');
       const variacoes = $('#p-vars').value.split('\n').map((l) => l.split('=')).filter((x) => x[0].trim()).map(([n, v]) => ({ nome: n.trim(), preco: (v || '').trim() }));
       const corpo = { nome: $('#p-nome').value, categoria: $('#p-cat').value, prazo_dias: $('#p-prazo').value, preco: $('#p-preco').value, preco_revenda: $('#p-revenda').value,
         descricao: $('#p-desc').value, cores: $('#p-cores').value, estoque: $('#p-sob').checked ? '' : $('#p-estoque').value,

@@ -1,7 +1,7 @@
 // Produção: quadro estilo Trello (um cartão por peça), insumos e impressoras — painel → Produção
 import { db, lerJson, dataHoraLocal, hojeSP, atualizarStatusPedido, STATUS_REVENDA } from '../db.js';
 import { sendJson, readJson, HttpError, limpar, exigir, reais, slugify } from '../http.js';
-import { exigirAdmin } from '../auth.js';
+import { exigirAdmin, exigirUsuario } from '../auth.js';
 import { eventos, emitir } from '../eventos.js';
 
 // "prioridade": peças já vendidas (encomenda do PDV, pedido pago, revenda, venda do Mercado Livre sem estoque) — imprimir primeiro
@@ -327,7 +327,7 @@ async function baixarPlanilha(url) {
 
 export function rotasProducao(r) {
   r.get('/api/admin/producao', (req, res) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     sendJson(res, 200, {
       colunas: COLUNAS_PRODUCAO, tipos: TIPOS_INSUMO, unidades: UNIDADES, na_venda: NA_VENDA,
       agora: dataHoraLocal(), // relógio do servidor, para o tempo que falta das impressões
@@ -343,7 +343,7 @@ export function rotasProducao(r) {
   });
 
   r.get('/api/admin/producao/relatorio', (req, res, { query }) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     const data = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : null);
     const ate = data(query.get('ate')) || hojeSP();
     const de = data(query.get('de')) || `${ate.slice(0, 8)}01`;
@@ -353,7 +353,7 @@ export function rotasProducao(r) {
 
   // Recomeça a contagem do tempo da impressão (ex.: a peça foi reiniciada na impressora)
   r.post('/api/admin/producao/cartoes/:id/iniciar', (req, res, { params }) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     const c = buscar('producao_cartoes', params.id, 'Cartão');
     exigir(c.coluna === 'imprimindo', 'A peça não está em Imprimindo.');
     db.prepare("UPDATE producao_cartoes SET imprimindo_desde = datetime('now','localtime') WHERE id = ?").run(c.id);
@@ -362,13 +362,13 @@ export function rotasProducao(r) {
 
   // ---------- Perdas (impressão que falhou) ----------
   r.get('/api/admin/producao/cartoes/:id/perdas', (req, res, { params }) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     sendJson(res, 200, db.prepare(`SELECT p.*, i.nome AS impressora FROM producao_perdas p LEFT JOIN impressoras i ON i.id = p.impressora_id
       WHERE p.cartao_id = ? ORDER BY p.id DESC`).all(Number(params.id)));
   });
 
   r.post('/api/admin/producao/cartoes/:id/perdas', async (req, res, { params }) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     const c = buscar('producao_cartoes', params.id, 'Cartão');
     const b = await readJson(req);
     const pecas = Math.floor(Number(b.pecas));
@@ -395,7 +395,7 @@ export function rotasProducao(r) {
 
   // Perda lançada por engano: apaga e devolve o material ao estoque
   r.delete('/api/admin/producao/perdas/:id', (req, res, { params }) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     const p = buscar('producao_perdas', params.id, 'Perda');
     transacao(() => {
       movimentarInsumos(lerJson(p.consumo), +1);
@@ -406,14 +406,14 @@ export function rotasProducao(r) {
 
   // ---------- Cartões ----------
   r.post('/api/admin/producao/cartoes', async (req, res) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     const d = dadosCartao(await readJson(req));
     const id = transacao(() => novoCartao(d));
     sendJson(res, 201, cartaoSaida(buscar('producao_cartoes', id, 'Cartão')));
   });
 
   r.put('/api/admin/producao/cartoes/:id', async (req, res, { params }) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     const atual = buscar('producao_cartoes', params.id, 'Cartão');
     const d = dadosCartao(await readJson(req), atual);
     transacao(() => {
@@ -431,7 +431,7 @@ export function rotasProducao(r) {
   //  - novo: cria um pré-cadastro (produto inativo, com o estoque) para ajustar à mão depois
   //  - nenhum: só conclui. Peça de pedido/encomenda já tem destino: o pedido (não mexe no estoque).
   r.post('/api/admin/producao/cartoes/:id/concluir', async (req, res, { params }) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     const atual = buscar('producao_cartoes', params.id, 'Cartão');
     exigir(!atual.destino, 'Esta peça já foi concluída com destino.');
     const b = await readJson(req);
@@ -466,7 +466,7 @@ export function rotasProducao(r) {
   });
 
   r.delete('/api/admin/producao/cartoes/:id', (req, res, { params }) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     const c = buscar('producao_cartoes', params.id, 'Cartão');
     transacao(() => {
       acertarCartao(c, null); // peça apagada: devolve o que tinha saído
@@ -477,7 +477,7 @@ export function rotasProducao(r) {
 
   // Arrastar e soltar: a coluna de destino com a ordem final dos cartões
   r.post('/api/admin/producao/mover', async (req, res) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     const { coluna, ids } = await readJson(req);
     exigir(COLUNAS_PRODUCAO[coluna], 'Coluna inválida.');
     exigir(Array.isArray(ids) && ids.length <= 2000, 'Lista de cartões inválida.');
@@ -497,7 +497,7 @@ export function rotasProducao(r) {
 
   // Um cartão por item de um pedido da loja/PDV ou de uma encomenda de revenda
   r.post('/api/admin/producao/do-pedido', async (req, res) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     const codigo = limpar((await readJson(req)).codigo, 40).toUpperCase();
     const pedido = db.prepare('SELECT codigo, cliente_nome AS quem, itens FROM pedidos WHERE codigo = ?').get(codigo)
       || db.prepare('SELECT r.codigo, u.nome AS quem, r.itens, r.status FROM revenda_pedidos r JOIN usuarios u ON u.id = r.usuario_id WHERE r.codigo = ?').get(codigo);
@@ -542,20 +542,20 @@ export function rotasProducao(r) {
   };
   const nomeRepetido = (e) => { if (/UNIQUE|Duplicate/i.test(e.message)) throw new HttpError(400, 'Já existe uma impressora com esse nome.'); throw e; };
   r.post('/api/admin/producao/impressoras', async (req, res) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     const d = dadosImpressora(await readJson(req));
     try { db.prepare('INSERT INTO impressoras (nome, modelo, local, observacoes, ativo) VALUES (?, ?, ?, ?, ?)').run(...d); } catch (e) { nomeRepetido(e); }
     sendJson(res, 201, { ok: true });
   });
   r.put('/api/admin/producao/impressoras/:id', async (req, res, { params }) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     const i = buscar('impressoras', params.id, 'Impressora');
     const d = dadosImpressora(await readJson(req));
     try { db.prepare('UPDATE impressoras SET nome = ?, modelo = ?, local = ?, observacoes = ?, ativo = ? WHERE id = ?').run(...d, i.id); } catch (e) { nomeRepetido(e); }
     sendJson(res, 200, { ok: true });
   });
   r.delete('/api/admin/producao/impressoras/:id', (req, res, { params }) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     const i = buscar('impressoras', params.id, 'Impressora');
     transacao(() => {
       db.prepare('UPDATE producao_cartoes SET impressora_id = NULL WHERE impressora_id = ?').run(i.id);
@@ -576,28 +576,28 @@ export function rotasProducao(r) {
   };
   const nomeDuplicado = (e) => { if (/UNIQUE|Duplicate/i.test(e.message)) throw new HttpError(400, 'Já existe um fornecedor com esse nome.'); throw e; };
   r.post('/api/admin/producao/fornecedores', async (req, res) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     let id;
     try { id = Number(db.prepare('INSERT INTO fornecedores (nome, contato, telefone, email, site, documento, observacoes, ativo) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(...dadosFornecedor(await readJson(req))).lastInsertRowid); }
     catch (e) { nomeDuplicado(e); }
     sendJson(res, 201, { ok: true, id });
   });
   r.put('/api/admin/producao/fornecedores/:id', async (req, res, { params }) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     const f = buscar('fornecedores', params.id, 'Fornecedor');
     try { db.prepare('UPDATE fornecedores SET nome = ?, contato = ?, telefone = ?, email = ?, site = ?, documento = ?, observacoes = ?, ativo = ? WHERE id = ?').run(...dadosFornecedor(await readJson(req)), f.id); }
     catch (e) { nomeDuplicado(e); }
     sendJson(res, 200, { ok: true });
   });
   r.delete('/api/admin/producao/fornecedores/:id', (req, res, { params }) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     const f = buscar('fornecedores', params.id, 'Fornecedor');
     exigir(!db.prepare('SELECT 1 FROM insumo_compras WHERE fornecedor_id = ?').get(f.id), 'Este fornecedor tem compras registradas. Desmarque "Ativo" em vez de excluir.');
     db.prepare('DELETE FROM fornecedores WHERE id = ?').run(f.id);
     sendJson(res, 200, { ok: true });
   });
   r.get('/api/admin/producao/fornecedores/:id/compras', (req, res, { params }) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     sendJson(res, 200, db.prepare(`SELECT c.*, i.nome, i.cor, i.unidade FROM insumo_compras c JOIN insumos i ON i.id = c.insumo_id
       WHERE c.fornecedor_id = ? ORDER BY c.id DESC LIMIT 100`).all(Number(params.id)));
   });
@@ -616,25 +616,25 @@ export function rotasProducao(r) {
     return [nome, b.tipo, limpar(b.cor, 60), b.unidade, estoque, minimo, centavosOuNulo(b.custo, 'Custo'), limpar(b.observacoes, 1000), b.ativo === false ? 0 : 1, naVenda];
   };
   r.post('/api/admin/producao/insumos', async (req, res) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     const info = db.prepare('INSERT INTO insumos (nome, tipo, cor, unidade, estoque, estoque_minimo, custo_cents, observacoes, ativo, na_venda) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(...dadosInsumo(await readJson(req)));
     sendJson(res, 201, { ok: true, id: Number(info.lastInsertRowid) });
   });
   r.put('/api/admin/producao/insumos/:id', async (req, res, { params }) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     const i = buscar('insumos', params.id, 'Insumo');
     db.prepare('UPDATE insumos SET nome = ?, tipo = ?, cor = ?, unidade = ?, estoque = ?, estoque_minimo = ?, custo_cents = ?, observacoes = ?, ativo = ?, na_venda = ? WHERE id = ?').run(...dadosInsumo(await readJson(req)), i.id);
     sendJson(res, 200, { ok: true });
   });
   // Compra: soma ao estoque e recalcula o custo médio (o que sobrou + o que chegou)
   r.get('/api/admin/producao/insumos/:id/compras', (req, res, { params }) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     sendJson(res, 200, db.prepare(`SELECT c.*, COALESCE(f.nome, c.fornecedor) AS fornecedor FROM insumo_compras c LEFT JOIN fornecedores f ON f.id = c.fornecedor_id
       WHERE c.insumo_id = ? ORDER BY c.id DESC LIMIT 50`).all(Number(params.id)));
   });
 
   r.post('/api/admin/producao/insumos/:id/compras', async (req, res, { params }) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     const b = await readJson(req);
     const quantidade = Math.round(Number(String(b.quantidade ?? '').replace(',', '.')));
     exigir(quantidade >= 1 && quantidade <= 100_000_000, 'Informe a quantidade comprada.');
@@ -653,7 +653,7 @@ export function rotasProducao(r) {
   });
 
   r.delete('/api/admin/producao/insumos/:id', (req, res, { params }) => {
-    exigirAdmin(req);
+    exigirUsuario(req);
     const i = buscar('insumos', params.id, 'Insumo');
     const emUso = db.prepare('SELECT insumos, filamentos FROM producao_cartoes').all()
       .some((c) => [...lerJson(c.insumos), ...lerJson(c.filamentos)].some((x) => x.insumo_id === i.id));

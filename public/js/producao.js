@@ -50,7 +50,7 @@ window.Producao = (() => {
         <input id="f-busca" type="search" placeholder="Buscar peça, cor ou pedido" value="${esc(filtro.busca)}">
         <select id="f-imp"><option value="">Todas as impressoras</option>${dados.impressoras.map((i) => `<option value="${i.id}" ${String(i.id) === filtro.impressora ? 'selected' : ''}>${esc(i.nome)}</option>`).join('')}</select>
         <select id="f-cat"><option value="">Todas as categorias</option>${categorias.map((c) => `<option ${c === filtro.categoria ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
-        <button type="button" class="btn pequeno contorno" id="importar"><span>📥 Importar planilha</span></button>
+        ${ctx.semImportar ? '' : '<button type="button" class="btn pequeno contorno" id="importar"><span>📥 Importar planilha</span></button>'}
       </div>
       <div class="quadro">${Object.entries(dados.colunas).map(([k, nome]) => {
         const lista = dados.cartoes.filter((c) => c.coluna === k);
@@ -68,7 +68,7 @@ window.Producao = (() => {
     el.querySelector('#f-busca').oninput = (e) => { filtro.busca = e.target.value; filtrar(); };
     el.querySelector('#f-imp').onchange = (e) => { filtro.impressora = e.target.value; filtrar(); };
     el.querySelector('#f-cat').onchange = (e) => { filtro.categoria = e.target.value; filtrar(); };
-    el.querySelector('#importar').onclick = importar;
+    const bImp = el.querySelector('#importar'); if (bImp) bImp.onclick = importar;
     el.onclick = (e) => {
       const conc = e.target.closest('[data-concluir]');
       if (conc) return concluir(dados.cartoes.find((x) => x.id === Number(conc.dataset.concluir)));
@@ -127,7 +127,7 @@ window.Producao = (() => {
       document.querySelector('#conc-ok').onclick = () => enviar({});
       return;
     }
-    const produtos = (await ctx.api('/api/admin/produtos')).filter((p) => !p.sob_demanda);
+    const produtos = (await ctx.api(ctx.produtosUrl || '/api/admin/produtos')).filter((p) => !p.sob_demanda);
     const norm = semAcento(c.titulo.replace(/\s*\(.*\)\s*$/, ''));
     const sugerido = produtos.find((p) => semAcento(p.nome) === norm);
     ctx.abrirGaveta(`<span class="etiqueta">Concluir</span><h2>${esc(c.titulo)}</h2>

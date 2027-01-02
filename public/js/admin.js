@@ -433,6 +433,7 @@
   async function produtos() {
     const c = $('#conteudo');
     const lista = await api('/api/admin/produtos');
+    categoriasProdutos = lista.map((p) => p.categoria);
     let termo = '', pagina = 1;
     let tamanho = Number(localStorage.getItem('admin-produtos-tam')) || 20;
     if (![10, 20, 50, 100].includes(tamanho)) tamanho = 20;
@@ -498,12 +499,11 @@
         <div class="campo"><label for="p-nome">Nome</label><input id="p-nome" value="${esc(p.nome)}" required></div>
         <div class="linha-campos" style="--cols:3">
           <div class="campo"><label for="p-preco">Preço (R$)</label><input id="p-preco" inputmode="decimal" value="${reaisTexto(p.preco_base_cents ?? p.preco_cents)}" placeholder="0,00"></div>
-          <div class="campo"><label for="p-cat">Categoria</label><input id="p-cat" value="${esc(p.categoria)}" placeholder="Ex.: Decoração" list="cats"></div>
+          <div class="campo"><label for="p-cat">Categoria</label><input id="p-cat" value="${esc(p.categoria)}" placeholder="Ex.: Decoração"></div>
           <div class="campo"><label for="p-prazo">Dias p/ produzir</label><input id="p-prazo" type="number" min="0" value="${p.prazo_dias}"></div>
         </div>
         <div class="campo"><label for="p-revenda">Preço de revenda (R$) <span class="suave">(opcional — só produtos com esse preço aparecem para a revenda)</span></label><input id="p-revenda" inputmode="decimal" value="${reaisTexto(p.preco_revenda_cents)}" placeholder="Ex.: 40,00">
           <div class="ajuda">Com opções de preço diferente, vale para a opção mais barata e as outras seguem a mesma proporção.</div></div>
-        <datalist id="cats">${menuCategorias.map((m) => `<option>${esc(m.nome)}`).join("")}</datalist>
         <div class="campo"><label for="p-desc">Descrição</label><textarea id="p-desc">${esc(p.descricao)}</textarea></div>
         <div class="campo"><label for="p-cores">Cores disponíveis <span class="suave">(separe por vírgula; deixe vazio se não tiver escolha)</span></label><input id="p-cores" value="${esc(p.cores_texto)}" placeholder="Preto, Branco, Vermelho"></div>
         <div class="linha-campos" style="--cols:3">
@@ -553,6 +553,7 @@
         </div>
       </form>`);
 
+    const catCampo = CategoriaCampo.montar($('#p-cat'), [...menuCategorias.map((m) => m.nome), ...categoriasProdutos]);
     $('#add-var').onclick = () => { $('#variacoes').insertAdjacentHTML('beforeend', linhaVariacao('', '')); $('#variacoes .var:last-child input').focus(); };
     $('#add-pers').onclick = () => { $('#pers-campos').insertAdjacentHTML('beforeend', linhaPers({ rotulo: '', max: 20, obrigatorio: true })); $('#pers-campos .pers:last-child input').focus(); };
     $('#pers-campos').onclick = (e) => { const b = e.target.closest('[data-rm-pers]'); if (b) b.closest('.pers').remove(); };
@@ -593,6 +594,7 @@
     $('#p-sob').onchange = (e) => { $('#p-estoque').disabled = e.target.checked; if (!e.target.checked && !$('#p-estoque').value) $('#p-estoque').value = 1; };
     $('#form-produto').onsubmit = async (ev) => {
       ev.preventDefault();
+      if (!catCampo.valida()) return toast('Categoria nova: clique em “Criar categoria” (ou escolha uma existente).');
       const corpo = {
         nome: $('#p-nome').value, preco: $('#p-preco').value, categoria: $('#p-cat').value, prazo_dias: $('#p-prazo').value,
         descricao: $('#p-desc').value, cores: $('#p-cores').value, estoque: $('#p-sob').checked ? '' : $('#p-estoque').value,
@@ -712,7 +714,7 @@
   }
 
   // ---------- Blog ----------
-  let menuCategorias = [];
+  let menuCategorias = [], categoriasProdutos = [];
   api('/api/site').then((s) => { menuCategorias = s.menu; }).catch(() => {});
 
   async function blog() {
