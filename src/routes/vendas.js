@@ -268,13 +268,23 @@ export function rotasVendas(r) {
   });
 
   // ---------- Encomendas do balcão: pagas, em produção ou prontas, ainda não entregues ----------
-  r.get('/api/vendas/a-entregar', (req, res) => {
+  // Filtros (todos opcionais): status = abertas (padrão) | em_producao | pronto_retirada | atrasadas | entregue | cancelado | todas;
+  // de / ate = dia da venda; busca = cliente, código ou produto.
+  r.get('/api/vendas/a-entregar', (req, res, { query }) => {
     const u = exigirUsuario(req);
     const minhas = u.papel === 'socio' ? '' : ' AND p.vendedor_id = ?';
+    const dia = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? String(x) : '');
+    const filtroStatus = ['em_producao', 'pronto_retirada', 'atrasadas', 'entregue', 'cancelado', 'todas'].includes(query.get('status')) ? query.get('status') : 'abertas';
+    const de = dia(query.get('de')), ate = dia(query.get('ate')), busca = limpar(query.get('busca'), 80).toLowerCase();
+    const statusSql = { abertas: "IN ('em_producao', 'pronto_retirada')", em_producao: "IN ('em_producao')", atrasadas: "IN ('em_producao')", pronto_retirada: "IN ('pronto_retirada')",
+      entregue: "IN ('entregue')", cancelado: "IN ('cancelado')", todas: "IN ('em_producao', 'pronto_retirada', 'entregue', 'cancelado')" }[filtroStatus];
+    const hojeSp = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
     const lista = db.prepare(`SELECT p.id, p.codigo, p.status, p.cliente_nome, p.cliente_telefone, p.cliente_email, p.itens, p.total_cents, p.entrega_prazo, p.criado_em,
         p.pago_cents, p.pagamentos, p.forma_pagamento, us.nome AS vendedor
       FROM pedidos p LEFT JOIN usuarios us ON us.id = p.vendedor_id
-      WHERE p.origem = 'pdv' AND p.status IN ('em_producao', 'pronto_retirada')${minhas} ORDER BY p.status DESC, p.id`).all(...(u.papel === 'socio' ? [] : [u.id]))
+      WHERE p.origem = 'pdv' AND p.status ${statusSql}${filtroStatus === 'abertas' || filtroStatus === 'em_producao' || filtroStatus === 'pronto_retirada' || filtroStatus === 'atrasadas' ? '' : " AND p.itens LIKE '%\"encomenda\":true%'"}${minhas}
+        ${de ? 'AND substr(p.criado_em, 1, 10) >= ?' : ''} ${ate ? 'AND substr(p.criado_em, 1, 10) <= ?' : ''}
+        ORDER BY ${['entregue', 'cancelado', 'todas'].includes(filtroStatus) ? 'p.id DESC' : 'p.status DESC, p.id'}`).all(...(u.papel === 'socio' ? [] : [u.id]), ...(de ? [de] : []), ...(ate ? [ate] : []))
       .map((p) => {
         const cartoes = db.prepare('SELECT coluna, quantidade, pedido_item FROM producao_cartoes WHERE pedido_codigo = ?').all(p.codigo);
         const [ano, mes, dia] = String(p.criado_em).slice(0, 10).split('-').map(Number); // dia da venda (horário de SP) + prazo
@@ -285,10 +295,13 @@ export function rotasVendas(r) {
           const prontas = cartoes.filter((c) => c.pedido_item === indice && c.coluna === 'pronto').reduce((n, c) => n + c.quantidade, 0);
           return { ...i, indice, entregue, faltam: Math.max(i.quantidade - entregue, 0), para_retirar: Math.max(Math.min(prontas - entregue, i.quantidade - entregue), 0) };
         });
-        return { ...p, ...pagamentosDaVenda(p), status_nome: STATUS_PEDIDO[p.status], itens, previsto,
+        const entregas = itens.flatMap((i) => i.entregas || []).map((e) => e.em).sort();
+        return { ...p, ...pagamentosDaVenda(p), status_nome: STATUS_PEDIDO[p.status], itens, previsto, entregue_em: p.status === 'entregue' ? (entregas.at(-1) || '') : '',
           producao: { total: cartoes.length, prontas: cartoes.filter((c) => c.coluna === 'pronto').length,
             imprimindo: cartoes.filter((c) => ['imprimindo', 'acabamento'].includes(c.coluna)).length } };
-      });
+      })
+      .filter((p) => (filtroStatus !== 'atrasadas' || (p.previsto && p.previsto < hojeSp))
+        && (!busca || `${p.cliente_nome} ${p.codigo} ${p.itens.map((i) => i.nome).join(' ')}`.toLowerCase().includes(busca)));
     sendJson(res, 200, lista);
   });
 

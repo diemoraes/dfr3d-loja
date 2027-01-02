@@ -47,6 +47,7 @@
     { id: 'conteudo', titulo: '📰 Conteúdo', abas: [['blog', 'Blog'], ['site', 'Página inicial']] },
     { id: 'sistema', titulo: '⚙️ Sistema', abas: [['integracoes', 'Integrações'], ['configuracoes', 'Configurações']] },
   ];
+  const ICONES_ABA = { pedidos: '🛍️', encomendas: '📦', producao: '🗂️', clientes: '👥', revenda: '🤝', vendedoras: '👤', produtos: '🏷️', cupons: '🎟️', avaliacoes: '⭐', perguntas: '❓', blog: '📰', site: '🏠', integracoes: '🔌', configuracoes: '⚙️' };
   const BADGES = { pedidos: 1, encomendas: 1, revenda: 1, perguntas: 1, avaliacoes: 1 };
 
   async function iniciar() {
@@ -57,10 +58,10 @@
     $('#app').innerHTML = `<div class="admin">
       <aside>
         <img src="/img/logo-transparente.png" alt="DFR 3D">
-        <button data-aba="resumo">Resumo</button>
+        <button data-aba="resumo">📊 Resumo</button>
         ${GRUPOS_MENU.map((g) => `<details class="grupo-menu" data-grupo="${g.id}"><summary>${g.titulo} <span class="badge" id="b-g-${g.id}" hidden></span></summary>
-          ${g.abas.map(([id, nome]) => `<button data-aba="${id}">${nome}${BADGES[id] ? ` <span class="badge" id="b-${id}" hidden></span>` : ''}</button>`).join('')}</details>`).join('')}
-        <div class="rodape-menu"><span class="suave" style="font-size:.85rem;padding:.4rem .9rem">Olá, ${esc(me.usuario.nome)}</span><a href="/vendas">🧾 PDV</a><a href="/" target="_blank">Ver loja ↗</a><a href="#" id="sair">Sair</a></div>
+          ${g.abas.map(([id, nome]) => `<button data-aba="${id}">${ICONES_ABA[id] || '•'} ${nome}${BADGES[id] ? ` <span class="badge" id="b-${id}" hidden></span>` : ''}</button>`).join('')}</details>`).join('')}
+        <div class="rodape-menu"><span class="suave" style="font-size:.85rem;padding:.4rem .9rem">Olá, ${esc(me.usuario.nome)}</span><a href="/vendas">🧾 PDV</a><a href="/" target="_blank">🛒 Ver loja ↗</a><a href="#" id="sair">🚪 Sair</a></div>
       </aside>
       <section class="conteudo" id="conteudo"></section></div>`;
     MenuRetratil.ligar();

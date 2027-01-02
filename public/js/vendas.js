@@ -46,7 +46,7 @@
         <button data-aba="produtos">🏷️ Produtos</button>
         ${vendedora ? '<button data-aba="perfil">👤 Meu perfil</button>' : '<button data-aba="vendedoras">👤 Vendedoras</button>'}
         <button data-aba="senha">🔑 Senha</button>
-        <div class="rodape-menu"><span class="suave" style="font-size:.85rem;padding:.4rem .9rem">Olá, ${esc(me.nome)}</span>${vendedora ? '' : '<a href="/admin">Painel ↗</a>'}<a href="#" id="sair">Sair</a></div>
+        <div class="rodape-menu"><span class="suave" style="font-size:.85rem;padding:.4rem .9rem">Olá, ${esc(me.nome)}</span>${vendedora ? '' : '<a href="/admin">🛠️ Painel ↗</a>'}<a href="#" id="sair">🚪 Sair</a></div>
       </aside>
       <section class="conteudo" id="conteudo"></section></div>`;
     MenuRetratil.ligar();
@@ -641,10 +641,16 @@
     } catch { return []; }
   }
 
+  const filtroEntrega = { status: 'abertas', de: '', ate: '', busca: '' };
+  const STATUS_FILTRO = { abertas: 'Em aberto (produção + prontas)', em_producao: 'Em produção', pronto_retirada: 'Prontas para retirar', atrasadas: 'Atrasadas', entregue: 'Entregues', cancelado: 'Canceladas', todas: 'Todas' };
+
   async function entregar() {
     const c = $('#conteudo');
     c.innerHTML = '<p class="carregando">Carregando…</p>';
-    const lista = await contarAEntregar();
+    const badge = await contarAEntregar(); // mantém o selo do menu (sempre as em aberto)
+    const usaFiltro = filtroEntrega.status !== 'abertas' || filtroEntrega.de || filtroEntrega.ate || filtroEntrega.busca;
+    const lista = usaFiltro ? await api(`/api/vendas/a-entregar?${new URLSearchParams(Object.entries(filtroEntrega).filter(([, x]) => x))}`) : badge;
+    const emAberto = (p) => ['em_producao', 'pronto_retirada'].includes(p.status);
     const socio = me.papel === 'socio';
     const dataBr = (d) => (d ? d.split('-').reverse().join('/') : '');
     const hoje = new Date().toLocaleDateString('sv-SE');
@@ -656,6 +662,14 @@
     };
     c.innerHTML = `<div class="cabecalho"><h1>A entregar</h1></div>
       <p class="ajuda" style="margin-top:-.8rem">Vendas do balcão já pagas com peças encomendadas. Quando a produção termina todas as peças, a venda passa sozinha para <b>Pronto para retirada</b>.</p>
+      <form class="caixa filtro-entrega" id="filtro-entrega">
+        <div class="campo"><label for="fe-status">Status</label><select id="fe-status">${Object.entries(STATUS_FILTRO).map(([k, t]) => `<option value="${k}" ${k === filtroEntrega.status ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+        <div class="campo"><label for="fe-de">Vendida de</label><input id="fe-de" type="date" value="${filtroEntrega.de}"></div>
+        <div class="campo"><label for="fe-ate">até</label><input id="fe-ate" type="date" value="${filtroEntrega.ate}"></div>
+        <div class="campo"><label for="fe-busca">Cliente, código ou produto</label><input id="fe-busca" type="search" value="${esc(filtroEntrega.busca)}" placeholder="Buscar…"></div>
+        <div class="acoes-filtro"><button class="btn pequeno" type="submit"><span>Filtrar</span></button>${usaFiltro ? '<button class="btn pequeno contorno" type="button" id="fe-limpar"><span>Limpar</span></button>' : ''}</div>
+      </form>
+      <p class="suave" style="font-size:.85rem">${lista.length} encomenda(s) · ${esc(STATUS_FILTRO[filtroEntrega.status])}</p>
       ${lista.length ? lista.map((p) => {
         const atrasado = p.status === 'em_producao' && p.previsto && p.previsto < hoje;
         const link = zap(p);
@@ -669,13 +683,13 @@
               ${i.faltam ? `<span class="${i.para_retirar ? 'verde' : ''}">🟢 <b>${i.para_retirar}</b> pronta(s) para retirar</span><span>⏳ faltam <b>${i.faltam}</b></span>` : '<span class="verde">tudo entregue</span>'}
             </div>
             ${(i.entregas || []).length ? `<div class="suave" style="font-size:.8rem">Retiradas: ${i.entregas.map((e) => `${e.quantidade} em ${data(e.em)} (${esc(e.por)})`).join(' · ')}</div>` : ''}
-            ${i.faltam ? `<div class="entregar-linha">
+            ${i.faltam && emAberto(p) ? `<div class="entregar-linha">
               <input type="number" min="1" max="${i.faltam}" value="${sugestao}" data-qtd-entrega="${i.indice}" aria-label="Quantas entregar agora">
               <button type="button" class="btn pequeno ${i.para_retirar ? '' : 'contorno'}" data-entregar="${p.id}" data-indice="${i.indice}"><span>Entregar</span></button>
               ${i.para_retirar < i.faltam ? '<span class="suave" style="font-size:.8rem">(nem todas estão prontas no quadro)</span>' : ''}</div>` : ''}
           </div>`;
         };
-        const prontasTotal = p.itens.reduce((n, i) => n + (i.encomenda ? i.para_retirar : 0), 0);
+        const prontasTotal = emAberto(p) ? p.itens.reduce((n, i) => n + (i.encomenda ? i.para_retirar : 0), 0) : 0;
         const formas = Object.entries(FORMAS_PDV).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
         const pagamentoHtml = p.saldo_cents
           ? `<div class="pagamento-entrega">💰 Pago <b>${brl(p.pago_cents)}</b> de ${brl(p.total_cents)} · <b class="vermelho">falta ${brl(p.saldo_cents)}</b>
@@ -694,13 +708,20 @@
           <div class="suave" style="font-size:.85rem">
             ${p.producao.total ? `Produção: <b>${p.producao.prontas} de ${p.producao.total}</b> cartão(ões) pronto(s)${p.producao.imprimindo ? ` · ${p.producao.imprimindo} imprimindo` : ''}` : 'Sem peças no quadro de produção'}
             ${p.previsto ? ` · previsto para <b class="${atrasado ? 'vermelho' : ''}">${dataBr(p.previsto)}${atrasado ? ' (atrasado)' : ''}</b>` : ''}
-            · vendido em ${data(p.criado_em)}${socio && p.vendedor ? ` por ${esc(p.vendedor)}` : ''}</div>
+            · vendido em ${data(p.criado_em)}${p.entregue_em ? ` · <b class="verde">entregue em ${data(p.entregue_em)}</b>` : ''}${socio && p.vendedor ? ` por ${esc(p.vendedor)}` : ''}</div>
           <div class="acoes-gaveta" style="margin-top:.7rem">
             ${prontasTotal ? `<button type="button" class="btn pequeno" data-entregar-prontas="${p.id}"><span>✅ Entregar as ${prontasTotal} pronta(s)</span></button>` : ''}
             ${p.status === 'em_producao' && socio ? `<button type="button" class="btn pequeno contorno" data-pronto="${p.id}"><span>Marcar tudo como pronto</span></button>` : ''}
             ${link ? `<a class="btn pequeno contorno" href="${link}" target="_blank" rel="noopener"><span>${p.status === 'pronto_retirada' || prontasTotal ? '💬 Avisar que está pronto' : '💬 WhatsApp'}</span></a>` : ''}
           </div></div>`;
-      }).join('') : '<div class="caixa vazio"><p class="suave">Nada para entregar. As vendas com itens encomendados aparecem aqui.</p></div>'}`;
+      }).join('') : `<div class="caixa vazio"><p class="suave">${usaFiltro ? 'Nenhuma encomenda com esse filtro.' : 'Nada para entregar. As vendas com itens encomendados aparecem aqui.'}</p></div>`}`;
+    $('#filtro-entrega').onsubmit = (e) => {
+      e.preventDefault();
+      Object.assign(filtroEntrega, { status: $('#fe-status').value, de: $('#fe-de').value, ate: $('#fe-ate').value, busca: $('#fe-busca').value.trim() });
+      entregar();
+    };
+    $('#fe-status').onchange = () => $('#filtro-entrega').requestSubmit();
+    $('#fe-limpar')?.addEventListener('click', () => { Object.assign(filtroEntrega, { status: 'abertas', de: '', ate: '', busca: '' }); entregar(); });
     const registrar = async (id, itens, botao) => {
       botao.disabled = true;
       try {
