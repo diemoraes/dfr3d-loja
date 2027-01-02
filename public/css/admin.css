@@ -207,3 +207,26 @@ tbody tr:hover { background: var(--painel); }
 .caixa-cor { background: var(--painel); border: 1px solid var(--linha); color: var(--suave); border-radius: 8px; padding: .45rem .8rem; font: inherit; font-size: .88rem; cursor: pointer; }
 .caixa-cor:hover { color: #fff; border-color: #fff; }
 .caixa-cor.ativa { background: var(--vermelho); border-color: var(--vermelho); color: #fff; font-weight: 600; }
+
+/* Carrinho do PDV retraível */
+.cab-carrinho { display: flex; justify-content: space-between; align-items: center; gap: .5rem; width: 100%; background: none; border: 0; color: inherit; font: inherit; font-weight: 700; font-size: 1.05rem; padding: 0 0 .6rem; cursor: pointer; text-align: left; }
+.cab-carrinho .seta { transition: transform .2s; }
+.carrinho-pdv.recolhido .cab-carrinho { padding-bottom: 0; }
+.carrinho-pdv.recolhido .cab-carrinho .seta { transform: rotate(-90deg); }
+.carrinho-pdv.recolhido > :not(.cab-carrinho) { display: none; }
+
+/* Menu lateral retraível */
+.menu-esconder { font-size: .82rem !important; padding: .35rem .6rem !important; justify-content: flex-start !important; opacity: .7; }
+.menu-mostrar { display: none; position: fixed; top: .7rem; left: .7rem; z-index: 70; background: #050506; color: #fff; border: 1px solid var(--linha); border-radius: 10px; padding: .55rem .9rem; font: inherit; font-weight: 600; cursor: pointer; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
+.admin.menu-oculto { grid-template-columns: 1fr; }
+.admin.menu-oculto aside { display: none; }
+.admin.menu-oculto .menu-mostrar { display: block; }
+.admin.menu-oculto .conteudo { padding-top: 4rem; }
+@media (max-width: 800px) {
+  .menu-mostrar { left: auto; right: .7rem; top: calc(.6rem + env(safe-area-inset-top)); }
+  .pagina-vendas .admin.menu-oculto .conteudo { padding-bottom: 1.5rem; }
+}
+@media (max-width: 800px) {
+  .pagina-vendas .menu-esconder { flex: 0 0 2.2rem !important; font-size: 0 !important; padding: .6rem 0 !important; justify-content: center !important; }
+  .pagina-vendas .menu-esconder::before { content: '⌄'; font-size: 1.2rem; }
+}

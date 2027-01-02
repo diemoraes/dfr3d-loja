@@ -49,6 +49,7 @@
         <div class="rodape-menu"><span class="suave" style="font-size:.85rem;padding:.4rem .9rem">Olá, ${esc(me.nome)}</span>${vendedora ? '' : '<a href="/admin">Painel ↗</a>'}<a href="#" id="sair">Sair</a></div>
       </aside>
       <section class="conteudo" id="conteudo"></section></div>`;
+    MenuRetratil.ligar();
     $('aside').onclick = (e) => { const b = e.target.closest('[data-aba]'); if (b) irPara(b.dataset.aba); };
     $('#sair').onclick = async (e) => { e.preventDefault(); await api('/api/admin/logout', { method: 'POST' }); LoginPainel.mostrar($('#app'), iniciar); };
     dicaInstalar();
@@ -77,7 +78,11 @@
     let b = c.querySelector('.barra-venda');
     if (!b) {
       b = document.createElement('button'); b.type = 'button'; b.className = 'barra-venda';
-      b.onclick = () => c.querySelector(alvo).scrollIntoView({ behavior: 'smooth', block: 'start' });
+      b.onclick = () => {
+        const f = c.querySelector(alvo);
+        if (f.classList.contains('recolhido')) { carrinhoRecolhido = false; f.classList.remove('recolhido'); f.querySelector('.cab-carrinho')?.setAttribute('aria-expanded', 'true'); }
+        f.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
       c.append(b);
       // Com o carrinho já na tela, a barra some (não cobre os botões de pagamento)
       if ('IntersectionObserver' in window) new IntersectionObserver(([e]) => b.classList.toggle('carrinho-visivel', e.isIntersecting), { threshold: 0.15 }).observe(c.querySelector(alvo));
@@ -228,7 +233,8 @@
              ${i.preco_cents !== i.preco_sugerido_cents ? `<button type="button" class="link-btn" data-preco-padrao="${idx}" title="Voltar ao preço sugerido">sugerido ${brl(i.preco_sugerido_cents)}</button>` : ''}`
           : `<span class="suave">× ${brl(i.preco_cents)}</span>`}</div>
         ${modo === 'pdv' ? `<label class="check-encomenda ${i.encomenda ? 'ativo' : ''}" title="Não tem agora: o cliente paga e a peça vai para a produção"><input type="checkbox" data-encomenda="${idx}" ${i.encomenda ? 'checked' : ''}> 📦 Encomendar${i.encomenda ? ' <span class="suave">· vai para a produção</span>' : ''}</label>` : ''}</div>
-      <span>${brl(i.preco_cents * i.quantidade)}</span></div>`).join('');
+      <span>${brl(i.preco_cents * i.quantidade)}<button type="button" class="link-btn vermelho" data-remover="${idx}" aria-label="Remover ${esc(i.nome)}" title="Remover do carrinho" style="display:block;margin-left:auto">🗑 Remover</button></span></div>`).join('')
+      + `<div style="text-align:right;margin-top:.4rem"><button type="button" class="link-btn" data-limpar>Limpar carrinho</button></div>`;
   }
 
   function ligarQuantidades(el, modo, aoMudar) {
@@ -245,6 +251,12 @@
       aoMudar();
     };
     el.onclick = (e) => {
+      const remover = e.target.closest('[data-remover]');
+      if (remover) { carrinho[modo].splice(Number(remover.dataset.remover), 1); return aoMudar(); }
+      if (e.target.closest('[data-limpar]')) {
+        if (confirm('Limpar todo o carrinho?')) { carrinho[modo].length = 0; aoMudar(); }
+        return;
+      }
       const padrao = e.target.closest('[data-preco-padrao]');
       if (padrao) {
         const item = carrinho[modo][Number(padrao.dataset.precoPadrao)];
@@ -266,6 +278,7 @@
 
   // ---------- PDV ----------
   const FORMAS_PDV = { dinheiro: 'Dinheiro', pix: 'Pix (nossa chave)', credito: 'Crédito (maquininha)', debito: 'Débito (maquininha)' };
+  let carrinhoRecolhido = false; // o carrinho do PDV pode ser retraído para liberar a tela
   let formaPdv = '', cupomPdv = '', descontoCupom = 0, clientePdv = null, sinalAtivo = false, ultimoTotal = 0;
   const reaisInput = (c) => (c / 100).toFixed(2).replace('.', ',');
   /** Saldo que fica para a retirada quando é sinal (atualiza com o total da venda). */
@@ -348,8 +361,8 @@
       ${socio ? '' : '<p class="ajuda" style="margin-top:-.8rem">Os valores são o seu preço de revenda. Cada venda entra no seu histórico de encomendas como <b>Entregue</b>.</p>'}
       <div class="pdv">
         <div class="grade-pdv" id="grade"></div>
-        <form class="caixa carrinho-pdv" id="form-pdv">
-          <h3 style="margin-top:0">🛒 Carrinho</h3>
+        <form class="caixa carrinho-pdv ${carrinhoRecolhido ? 'recolhido' : ''}" id="form-pdv">
+          <button type="button" class="cab-carrinho" id="retrair-carrinho" aria-expanded="${!carrinhoRecolhido}"><span>🛒 Carrinho <span class="suave" id="resumo-carrinho"></span></span><span class="seta">▾</span></button>
           <div id="itens-pdv"></div>
           <div class="resumo" style="position:static" id="totais-pdv"></div>
           ${me.papel !== 'vendedora' ? `<div class="campo"><label for="pdv-cupom">Cupom</label><div class="copiar">
@@ -402,6 +415,8 @@
           return `<div class="linha"><span>Repasse à loja</span><span>${falta ? 'incompleto' : brl(rep)}</span></div>
             <div class="linha"><span><b>Fica com você</b></span><span><b>${falta ? '—' : brl(sub - rep)}</b></span></div>`;
         })()}`;
+      const nItens = carrinho.pdv.reduce((n, i) => n + i.quantidade, 0);
+      $('#resumo-carrinho').textContent = nItens ? `· ${nItens} ${nItens === 1 ? 'item' : 'itens'} · ${brl(Math.max(sub - descontoCupom - desc, 0))}` : '· vazio';
       atualizarSaldo(Math.max(sub - descontoCupom - desc, 0));
       barraVenda(c, 'pdv', '#form-pdv');
     };
@@ -433,6 +448,11 @@
     ligarGrade(c, catalogo, 'pdv', atualizar);
     ligarQuantidades($('#itens-pdv'), 'pdv', atualizar);
     $('#pdv-desc')?.addEventListener('input', totais);
+    $('#retrair-carrinho').onclick = () => {
+      carrinhoRecolhido = !carrinhoRecolhido;
+      $('#form-pdv').classList.toggle('recolhido', carrinhoRecolhido);
+      $('#retrair-carrinho').setAttribute('aria-expanded', String(!carrinhoRecolhido));
+    };
     c.querySelector('.formas-pdv').onclick = (e) => {
       const b = e.target.closest('[data-forma]'); if (!b) return;
       formaPdv = b.dataset.forma;

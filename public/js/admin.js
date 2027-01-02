@@ -63,6 +63,7 @@
         <div class="rodape-menu"><span class="suave" style="font-size:.85rem;padding:.4rem .9rem">Olá, ${esc(me.usuario.nome)}</span><a href="/vendas">🧾 PDV</a><a href="/" target="_blank">Ver loja ↗</a><a href="#" id="sair">Sair</a></div>
       </aside>
       <section class="conteudo" id="conteudo"></section></div>`;
+    MenuRetratil.ligar();
     $('aside').onclick = (e) => { const b = e.target.closest('[data-aba]'); if (b) irPara(b.dataset.aba); };
     $('#sair').onclick = async (e) => { e.preventDefault(); await api('/api/admin/logout', { method: 'POST' }); telaLogin(); };
     irPara(aba);
