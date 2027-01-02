@@ -344,3 +344,11 @@ div.card-pdv { cursor: default; }
   .pagina-vendas .admin aside button, .pagina-vendas .admin aside .rodape-menu a { flex: 0 0 auto; white-space: nowrap; }
   .pagina-vendas .admin aside .rodape-menu { flex: 0 0 auto; }
 }
+
+/* Ideias de Impressão por categoria */
+.grupo-ideias { margin-bottom: 1.4rem; }
+.grupo-ideias > summary { display: flex; align-items: center; gap: .6rem; cursor: pointer; list-style: none; font-size: 1.15rem; font-weight: 700; padding: .4rem 0 .7rem; border-bottom: 1px solid var(--linha); margin-bottom: .9rem; }
+.grupo-ideias > summary::-webkit-details-marker { display: none; }
+.grupo-ideias > summary::before { content: ''; width: .5rem; height: .5rem; border: solid var(--suave); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .2s; margin-right: .2rem; }
+.grupo-ideias:not([open]) > summary::before { transform: rotate(-45deg); }
+.grupo-ideias .n { background: rgba(255,255,255,.12); border-radius: 999px; padding: 0 .55rem; font-size: .8rem; font-weight: 700; color: var(--suave); }

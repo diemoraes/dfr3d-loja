@@ -8,6 +8,7 @@ import { sendJson, readJson, HttpError, limpar, soDigitos, exigir, slugify, serv
 import { login, logoutCookie, usuarioLogado, exigirAdmin, exigirUsuario } from '../auth.js';
 import { emitir } from '../eventos.js';
 import { salvarImagem, salvarImagemBuffer, apagarImagem, privadoDir } from '../uploads.js';
+import { fotoDoLink } from '../foto-do-link.js';
 import { mpAtivo, criarPagamento } from '../mercadopago.js';
 import { emailAtivo, celularAtivo, enviarEmail, avisarCelular } from '../notificacoes.js';
 import { etiquetaAtiva, gerarEtiqueta, buscarRastreio } from '../etiqueta.js';
@@ -232,6 +233,19 @@ export function rotasAdmin(r) {
     const imagens = lerJson(p.imagens);
     exigir(imagens.length < 10, 'Máximo de 10 fotos por produto.');
     imagens.push(salvarImagem(b.dados));
+    db.prepare('UPDATE produtos SET imagens = ? WHERE id = ?').run(JSON.stringify(imagens), p.id);
+    sendJson(res, 200, produtoAdmin(db.prepare('SELECT * FROM produtos WHERE id = ?').get(p.id)));
+  });
+
+  // Foto de capa tirada do link cadastrado (MakerWorld ou outro site): entra como primeira foto
+  r.post('/api/admin/produtos/:id/foto-do-link', async (req, res, { params }) => {
+    exigirUsuario(req);
+    const p = db.prepare('SELECT * FROM produtos WHERE id = ?').get(Number(params.id));
+    if (!p) throw new HttpError(404, 'Produto não encontrado.');
+    exigir(p.makerworld_url, 'Cadastre o link do MakerWorld primeiro.');
+    const imagens = lerJson(p.imagens);
+    exigir(imagens.length < 10, 'Máximo de 10 fotos por produto.');
+    imagens.unshift(salvarImagemBuffer(await fotoDoLink(p.makerworld_url)));
     db.prepare('UPDATE produtos SET imagens = ? WHERE id = ?').run(JSON.stringify(imagens), p.id);
     sendJson(res, 200, produtoAdmin(db.prepare('SELECT * FROM produtos WHERE id = ?').get(p.id)));
   });

@@ -54,7 +54,7 @@ window.ProdutoForm = (() => {
           <div class="ajuda">Com opções de preço diferente, vale para a opção mais barata e as outras seguem a mesma proporção.</div></div>
         <div class="campo"><label for="p-maker">Link do MakerWorld <span class="suave">(modelo para imprimir — uso interno, vai para o cartão da produção)</span></label>
           <div class="copiar"><input id="p-maker" type="url" inputmode="url" autocapitalize="none" value="${esc(p.makerworld_url || '')}" placeholder="https://makerworld.com/pt/models/…">
-          <a class="btn pequeno contorno" id="abrir-maker" target="_blank" rel="noopener" ${p.makerworld_url ? `href="${esc(p.makerworld_url)}"` : 'hidden'}><span>Abrir ↗</span></a></div></div>
+          <a class="btn pequeno contorno" id="abrir-maker" target="_blank" rel="noopener" ${p.makerworld_url ? `href="${esc(p.makerworld_url)}"` : 'hidden'}><span>Abrir ↗</span></a>${novo ? '' : '<button type="button" class="btn pequeno contorno" id="foto-do-link"><span>📷 Foto do link</span></button>'}</div></div>
         <div class="campo"><label>Características <span class="suave">(ficha técnica que aparece na página do produto e na lupa do PDV)</span></label>
           <div id="caracs">${(p.caracteristicas || []).map((c) => linhaCarac(c)).join('')}</div>
           <button type="button" class="link-btn" id="add-carac">+ adicionar característica (ex.: Material — PLA)</button></div>
@@ -186,6 +186,14 @@ window.ProdutoForm = (() => {
     new MutationObserver(() => desenharGrade()).observe($('#variacoes'), { childList: true });
     desenharGrade();
     $('#p-maker').addEventListener('input', (e) => { const a = $('#abrir-maker'), v = e.target.value.trim(); a.hidden = !/^https?:\/\//i.test(v); if (!a.hidden) a.href = v; });
+    $('#foto-do-link')?.addEventListener('click', async (e) => {
+      const b = e.currentTarget; b.disabled = true;
+      try {
+        if ($('#p-maker').value.trim() !== (p.makerworld_url || '')) throw new Error('Salve o produto com o novo link antes de buscar a foto.');
+        const atual = await api(`/api/admin/produtos/${p.id}/foto-do-link`, { method: 'POST', body: {} });
+        toast('Foto trazida do link.'); editarProduto(atual); produtos();
+      } catch (err) { toast(err.message); b.disabled = false; }
+    });
     const catCampo = CategoriaCampo.montar($('#p-cat'), categorias());
     $('#add-var').onclick = () => { $('#variacoes').insertAdjacentHTML('beforeend', linhaVariacao('', '')); $('#variacoes .var:last-child input').focus(); };
     $('#add-pers').onclick = () => { $('#pers-campos').insertAdjacentHTML('beforeend', linhaPers({ rotulo: '', max: 20, obrigatorio: true })); $('#pers-campos .pers:last-child input').focus(); };
