@@ -42,6 +42,7 @@
         <button data-aba="pdv">🧾 PDV</button>
         ${vendedora ? '<button data-aba="revenda">📦 Encomendas</button>' : ''}
         <button data-aba="entregar">✅ A entregar <span class="badge" id="b-entregar" hidden></span></button>
+        ${vendedora ? '<button data-aba="produtos">🏷️ Produtos</button>' : ''}
         ${vendedora ? '<button data-aba="perfil">👤 Meu perfil</button>' : ''}
         <button data-aba="senha">🔑 Senha</button>
         <div class="rodape-menu"><span class="suave" style="font-size:.85rem;padding:.4rem .9rem">Olá, ${esc(me.nome)}</span>${vendedora ? '' : '<a href="/admin">Painel ↗</a>'}<a href="#" id="sair">Sair</a></div>
@@ -52,7 +53,7 @@
     dicaInstalar();
     const pedida = location.hash.slice(1);
     contarAEntregar();
-    irPara(['pdv', 'senha', 'entregar'].includes(pedida) || (['revenda', 'perfil'].includes(pedida) && vendedora) ? pedida : (vendedora ? 'revenda' : 'pdv'));
+    irPara(['pdv', 'senha', 'entregar'].includes(pedida) || (['revenda', 'perfil', 'produtos'].includes(pedida) && vendedora) ? pedida : (vendedora ? 'revenda' : 'pdv'));
   }
 
   // iPhone no Safari (ainda não instalado): ensina a "baixar como app"
@@ -88,12 +89,12 @@
   function irPara(nova) {
     aba = nova; history.replaceState(null, '', '#' + nova);
     document.querySelectorAll('aside [data-aba]').forEach((b) => b.classList.toggle('ativo', b.dataset.aba === nova));
-    ({ pdv, revenda, perfil, senha, entregar }[nova])().catch((e) => toast(e.message));
+    ({ pdv, revenda, perfil, produtos, senha, entregar }[nova])().catch((e) => toast(e.message));
   }
 
   // ---------- Catálogo e escolha de opções (compartilhado entre PDV e revenda) ----------
-  // A vendedora paga o preço de revenda também no PDV (a venda vira encomenda dela já entregue)
-  const usaRevenda = (modo) => modo === 'revenda' || me.papel === 'vendedora';
+  // No PDV a vendedora vende pelo preço da loja; o preço de revenda só vale na aba Encomendas (e no repasse do relatório)
+  const usaRevenda = (modo) => modo === 'revenda';
   const precoDe = (p, modo, variacao) => {
     const v = p.variacoes.find((x) => x.nome === variacao);
     if (usaRevenda(modo)) return v ? v.preco_revenda_cents : p.preco_revenda_cents;
@@ -291,7 +292,7 @@
     c.innerHTML = '<p class="carregando">Carregando…</p>';
     const [lista, historico, itensKit] = await Promise.all([api('/api/vendas/catalogo'), api('/api/vendas/pdv'), api('/api/vendas/kit')]);
     const socio = me.papel === 'socio';
-    catalogo = socio ? lista : lista.filter((p) => p.preco_revenda_cents !== null);
+    catalogo = lista;
     const totalHoje = historico.hoje.reduce((s, h) => s + h.total, 0), nHoje = historico.hoje.reduce((s, h) => s + h.n, 0);
     c.innerHTML = `
       <div class="cabecalho"><h1>PDV</h1><input id="busca" type="search" placeholder="Buscar produto" style="width:260px" autocomplete="off"></div>
@@ -606,6 +607,104 @@
   }
 
   // ---------- Minha senha ----------
+  // ---------- Produtos: a vendedora cadastra e edita (sem excluir) ----------
+  const reduzirFoto = (arquivo) => new Promise((ok, falha) => {
+    const img = new Image();
+    img.onload = () => {
+      const escala = Math.min(1, 1600 / Math.max(img.width, img.height));
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(img.width * escala); cv.height = Math.round(img.height * escala);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(img.src);
+      ok(cv.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => falha(new Error('Não consegui abrir essa imagem.'));
+    img.src = URL.createObjectURL(arquivo);
+  });
+
+  async function produtos() {
+    const c = $('#conteudo');
+    const lista = await api('/api/vendas/produtos');
+    let termo = '';
+    const linhas = () => {
+      const t = semAcento(termo);
+      const vis = lista.filter((p) => !t || semAcento(`${p.nome} ${p.categoria}`).includes(t));
+      $('#lista-produtos').innerHTML = vis.length ? vis.map((p) => `<button type="button" class="card-pdv" data-produto="${p.id}">
+        <div class="mini-foto">${foto(p.imagens[0])}</div><div class="nome">${esc(p.nome)}</div>
+        <strong>${brl(p.preco_base_cents)}</strong><div class="suave" style="font-size:.78rem">${p.preco_revenda_cents ? `repasse ${brl(p.preco_revenda_cents)}` : 'sem repasse definido'}</div></button>`).join('')
+        : '<div class="caixa vazio"><p class="suave">Nenhum produto encontrado.</p></div>';
+    };
+    c.innerHTML = `<div class="cabecalho"><h1>Produtos</h1><button class="btn" id="novo-produto"><span>+ Novo produto</span></button></div>
+      <input id="busca-produtos" type="search" placeholder="Buscar produto" autocomplete="off" style="margin-bottom:1rem"><div class="grade-pdv" id="lista-produtos"></div>`;
+    linhas();
+    $('#busca-produtos').oninput = (e) => { termo = e.target.value; linhas(); };
+    $('#lista-produtos').onclick = (e) => { const b = e.target.closest('[data-produto]'); if (b) formProduto(lista.find((p) => p.id === Number(b.dataset.produto))); };
+    $('#novo-produto').onclick = () => formProduto(null);
+  }
+
+  function formProduto(p) {
+    const novo = !p;
+    p ||= { nome: '', categoria: '', descricao: '', preco_base_cents: 0, preco_revenda_cents: null, cores_texto: '', estoque: null, sob_demanda: true, prazo_dias: 5,
+      peso_g: 200, largura_cm: 10, altura_cm: 10, comprimento_cm: 10, variacoes_brutas: [], variacao_rotulo: 'Tamanho', arquivos_imagens: [], ml_item_id: '', tiktok_item_id: '' };
+    const canal = p.ml_item_id || p.tiktok_item_id;
+    abrirGaveta(`<span class="etiqueta">${novo ? 'Novo produto' : 'Editar produto'}</span><h2>${esc(p.nome || 'Cadastrar produto')}</h2>
+      <form id="form-produto">
+        <div class="campo"><label for="p-nome">Nome</label><input id="p-nome" value="${esc(p.nome)}" required maxlength="120"></div>
+        <div class="linha-campos">
+          <div class="campo"><label for="p-cat">Categoria</label><input id="p-cat" value="${esc(p.categoria)}" maxlength="60"></div>
+          <div class="campo"><label for="p-prazo">Prazo (dias)</label><input id="p-prazo" type="number" min="0" value="${p.prazo_dias ?? 0}"></div>
+        </div>
+        <div class="linha-campos">
+          <div class="campo"><label for="p-preco">Preço da loja (R$)</label><input id="p-preco" inputmode="decimal" value="${p.preco_base_cents ? reaisInput(p.preco_base_cents) : ''}" ${canal ? 'readonly title="Produto anunciado no ML/TikTok: só os sócios mudam o preço"' : ''} required></div>
+          <div class="campo"><label for="p-revenda">Repasse à loja (R$) <span class="suave">(opcional)</span></label><input id="p-revenda" inputmode="decimal" value="${p.preco_revenda_cents ? reaisInput(p.preco_revenda_cents) : ''}" placeholder="Ex.: 40,00"></div>
+        </div>
+        ${canal ? '<p class="ajuda">Anunciado no Mercado Livre/TikTok: o preço da loja só os sócios alteram.</p>' : ''}
+        <div class="campo"><label for="p-desc">Descrição</label><textarea id="p-desc">${esc(p.descricao)}</textarea></div>
+        <div class="campo"><label for="p-cores">Cores <span class="suave">(separe por vírgula)</span></label><input id="p-cores" value="${esc(p.cores_texto)}" placeholder="Preto, Branco"></div>
+        <div class="campo"><label for="p-var-rot">Opções com preço diferente <span class="suave">(opcional)</span></label>
+          <input id="p-var-rot" value="${esc(p.variacao_rotulo)}" placeholder="Nome da opção: Tamanho, Modelo…">
+          <textarea id="p-vars" rows="3" placeholder="Uma por linha: nome = preço&#10;Pequeno = 25,00&#10;Grande = 40,00" ${canal ? '' : ''}>${esc((p.variacoes_brutas || []).map((v) => `${v.nome} = ${reaisInput(v.preco_cents)}`).join('\n'))}</textarea></div>
+        <div class="linha-campos">
+          <div class="campo"><label class="toggle"><input type="checkbox" id="p-sob" ${p.sob_demanda ? 'checked' : ''}> Feito sob demanda (sem limite de estoque)</label></div>
+          <div class="campo"><label for="p-estoque">Estoque</label><input id="p-estoque" type="number" min="0" value="${p.estoque ?? ''}" ${p.sob_demanda ? 'disabled' : ''}></div>
+        </div>
+        <label>Embalagem para o frete</label>
+        <div class="linha-campos" style="--cols:4">
+          <div class="campo"><label for="p-peso" class="suave">Peso (g)</label><input id="p-peso" type="number" min="1" value="${p.peso_g}"></div>
+          <div class="campo"><label for="p-larg" class="suave">Larg. (cm)</label><input id="p-larg" type="number" min="1" value="${p.largura_cm}"></div>
+          <div class="campo"><label for="p-alt" class="suave">Alt. (cm)</label><input id="p-alt" type="number" min="1" value="${p.altura_cm}"></div>
+          <div class="campo"><label for="p-comp" class="suave">Comp. (cm)</label><input id="p-comp" type="number" min="1" value="${p.comprimento_cm}"></div>
+        </div>
+        ${novo ? '<p class="ajuda">Depois de criar, você adiciona as fotos.</p>' : `<div class="campo"><label>Fotos</label>
+          <div style="display:flex;gap:.5rem;flex-wrap:wrap">${p.arquivos_imagens.map((f) => `<div class="mini-foto" style="width:64px;height:64px">${foto(f)}</div>`).join('')}</div>
+          <input id="nova-foto" type="file" accept="image/*" multiple style="margin-top:.5rem"></div>`}
+        <div class="acoes-gaveta"><button class="btn"><span>${novo ? 'Criar produto' : 'Salvar'}</span></button></div>
+      </form>`);
+    $('#p-sob').onchange = (e) => { $('#p-estoque').disabled = e.target.checked; if (!e.target.checked && !$('#p-estoque').value) $('#p-estoque').value = 1; };
+    $('#nova-foto')?.addEventListener('change', async (ev) => {
+      let atual = p;
+      for (const arquivo of ev.target.files) {
+        try { atual = await api(`/api/vendas/produtos/${p.id}/imagens`, { method: 'POST', body: { dados: await reduzirFoto(arquivo) } }); }
+        catch (err) { toast(err.message); }
+      }
+      formProduto(atual); produtos();
+    });
+    $('#form-produto').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const variacoes = $('#p-vars').value.split('\n').map((l) => l.split('=')).filter((x) => x[0].trim()).map(([n, v]) => ({ nome: n.trim(), preco: (v || '').trim() }));
+      const corpo = { nome: $('#p-nome').value, categoria: $('#p-cat').value, prazo_dias: $('#p-prazo').value, preco: $('#p-preco').value, preco_revenda: $('#p-revenda').value,
+        descricao: $('#p-desc').value, cores: $('#p-cores').value, estoque: $('#p-sob').checked ? '' : $('#p-estoque').value,
+        peso_g: $('#p-peso').value, largura_cm: $('#p-larg').value, altura_cm: $('#p-alt').value, comprimento_cm: $('#p-comp').value,
+        variacao_rotulo: $('#p-var-rot').value, variacoes, personalizacao_campos: p.personalizacao_campos || [] };
+      try {
+        const salvo = await api(novo ? '/api/vendas/produtos' : '/api/vendas/produtos/' + p.id, { method: novo ? 'POST' : 'PUT', body: corpo });
+        toast(novo ? 'Produto criado! Agora adicione as fotos.' : 'Produto salvo.');
+        produtos();
+        if (novo) formProduto(salvo); else fecharGaveta();
+      } catch (err) { toast(err.message); }
+    };
+  }
+
   // ---------- Perfil da vendedora: o que vendeu e o que recebeu ----------
   async function perfil() {
     const c = $('#conteudo');

@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { db, ehMysql, dataHoraLocal, gerarCodigo, produtoPublico, registrarHistorico, atualizarStatusPedido, lerJson, lerAjuste, salvarAjuste, STATUS_PEDIDO, STATUS_ENCOMENDA } from '../db.js';
 import { sendJson, readJson, HttpError, limpar, soDigitos, exigir, slugify, serveFile, redirect, reais } from '../http.js';
-import { login, logoutCookie, usuarioLogado, exigirAdmin } from '../auth.js';
+import { login, logoutCookie, usuarioLogado, exigirAdmin, exigirUsuario } from '../auth.js';
 import { emitir } from '../eventos.js';
 import { salvarImagem, salvarImagemBuffer, apagarImagem, privadoDir } from '../uploads.js';
 import { mpAtivo, criarPagamento } from '../mercadopago.js';
@@ -182,6 +182,49 @@ export function rotasAdmin(r) {
       precoCanais = await atualizarPrecosCanais({ precoAntigoCents: atual.preco_cents, precoNovoCents: d.preco_cents, canais });
     }
     sendJson(res, 200, { ...produtoAdmin(salvo), preco_canais: precoCanais });
+  });
+
+  // ---------- Produtos pela vendedora (/vendas): cadastra e edita, mas não exclui ----------
+  // Ela não mexe em ativo, destaque, promoção nem nos vínculos do ML/TikTok (ficam como estão; produto novo nasce à venda).
+  const produtoDaVendedora = (req) => { exigirUsuario(req); };
+  r.get('/api/vendas/produtos', (req, res) => {
+    produtoDaVendedora(req);
+    sendJson(res, 200, db.prepare('SELECT * FROM produtos ORDER BY id DESC').all().map(produtoAdmin));
+  });
+
+  r.post('/api/vendas/produtos', async (req, res) => {
+    produtoDaVendedora(req);
+    const d = { ...dadosProduto(await readJson(req)), ml_item_id: '', tiktok_item_id: '', promo_pct: 0, promo_ate: '', destaque: 0, ativo: 1 };
+    const info = db.prepare(`INSERT INTO produtos (slug, ${CAMPOS.join(', ')}) VALUES (?, ${CAMPOS.map(() => '?').join(', ')})`)
+      .run(slugUnico(d.nome), ...CAMPOS.map((c) => d[c]));
+    sendJson(res, 201, produtoAdmin(db.prepare('SELECT * FROM produtos WHERE id = ?').get(info.lastInsertRowid)));
+  });
+
+  r.put('/api/vendas/produtos/:id', async (req, res, { params }) => {
+    produtoDaVendedora(req);
+    const atual = db.prepare('SELECT * FROM produtos WHERE id = ?').get(Number(params.id));
+    if (!atual) throw new HttpError(404, 'Produto não encontrado.');
+    const d = { ...dadosProduto(await readJson(req)), ml_item_id: atual.ml_item_id, tiktok_item_id: atual.tiktok_item_id || '', promo_pct: atual.promo_pct,
+      promo_ate: atual.promo_ate, destaque: atual.destaque, ativo: atual.ativo };
+    // Produto anunciado no ML/TikTok: o preço é atualizado lá pelo painel dos sócios
+    exigir(d.preco_cents === atual.preco_cents || !(atual.ml_item_id || atual.tiktok_item_id), 'Este produto está anunciado no Mercado Livre/TikTok: peça a um sócio para mudar o preço.');
+    const slug = d.nome === atual.nome ? atual.slug : slugUnico(d.nome, atual.id);
+    db.prepare(`UPDATE produtos SET slug = ?, ${CAMPOS.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`).run(slug, ...CAMPOS.map((c) => d[c]), atual.id);
+    if (atual.ml_item_id && d.estoque !== atual.estoque) sincronizarML([atual.id]);
+    sendJson(res, 200, produtoAdmin(db.prepare('SELECT * FROM produtos WHERE id = ?').get(atual.id)));
+  });
+
+  // Fotos: ela só acrescenta (tirar ou trocar a capa é com os sócios)
+  r.post('/api/vendas/produtos/:id/imagens', async (req, res, { params }) => {
+    produtoDaVendedora(req);
+    const p = db.prepare('SELECT * FROM produtos WHERE id = ?').get(Number(params.id));
+    if (!p) throw new HttpError(404, 'Produto não encontrado.');
+    const b = await readJson(req, 8 * 1024 * 1024);
+    const imagens = lerJson(p.imagens);
+    exigir(imagens.length < 10, 'Máximo de 10 fotos por produto.');
+    imagens.push(salvarImagem(b.dados));
+    db.prepare('UPDATE produtos SET imagens = ? WHERE id = ?').run(JSON.stringify(imagens), p.id);
+    sendJson(res, 200, produtoAdmin(db.prepare('SELECT * FROM produtos WHERE id = ?').get(p.id)));
   });
 
   r.delete('/api/admin/produtos/:id', (req, res, { params }) => {

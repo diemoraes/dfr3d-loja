@@ -277,7 +277,7 @@
       <select id="sel-vendedora" style="width:auto">${lista.map((v) => `<option value="${v.id}" ${String(v.id) === String(vendedoraSel) ? 'selected' : ''}>${esc(v.nome)}${v.ativo ? '' : ' (inativa)'}</option>`).join('')}</select></div>
       <div id="perfil-corpo"></div>`;
     $('#sel-vendedora').onchange = (e) => { vendedoraSel = e.target.value; vendedoras(); };
-    await PerfilVendedora.montar($('#perfil-corpo'), { esc, brl, api, toast, usuarioId: vendedoraSel });
+    await PerfilVendedora.montar($('#perfil-corpo'), { esc, brl, api, toast, usuarioId: vendedoraSel, editavel: true });
   }
 
   // ---------- Revenda (encomendas da vendedora pelo preço de revenda) ----------

@@ -1,6 +1,6 @@
 // PDV (venda no balcão) e encomendas de revenda da vendedora — página /vendas
 import { db, gerarCodigo, produtoPublico, registrarHistorico, reservarEstoque, atualizarStatusPedido, lerJson, dataHoraLocal, STATUS_PEDIDO, STATUS_REVENDA } from '../db.js';
-import { sendJson, readJson, HttpError, limpar, soDigitos, exigir, emailValido, cpfValido } from '../http.js';
+import { sendJson, readJson, HttpError, limpar, soDigitos, exigir, emailValido, cpfValido, reais } from '../http.js';
 import { exigirUsuario, exigirAdmin } from '../auth.js';
 import { carregarItens, itensDoPedido, subtotalDe, precoRevenda, validarCupom, calcularTotais, descricaoCupom } from '../precos.js';
 import { emitir, eventos } from '../eventos.js';
@@ -62,6 +62,10 @@ eventos.on('pedido:status', ({ pedido }) => {
   catch (e) { db.exec('ROLLBACK'); throw e; }
 });
 
+/** Repasse à loja de uma venda da vendedora: preço de revenda dos itens. null se algum item ainda não tem preço de revenda. */
+const repasseDosItens = (itens) => (itens.every((i) => precoRevenda(i.produto, i.variacao) !== null)
+  ? itens.reduce((s, i) => s + precoRevenda(i.produto, i.variacao) * i.quantidade, 0) : null);
+
 /** Pagamentos da venda (vendas antigas, sem lista: um pagamento do total, na data da venda) e o que falta receber. */
 export function pagamentosDaVenda(p) {
   const lista = lerJson(p.pagamentos);
@@ -79,10 +83,7 @@ function valoresDaVenda(u, b) {
   const itens = carregarItens(b.itens, { permitirEncomenda: true }); // preço e estoque vêm do banco; encomenda não precisa de estoque
   const revendedora = u.papel === 'vendedora';
   const lojaCents = itens.map((i) => i.preco_cents);
-  if (revendedora) for (const i of itens) {
-    i.preco_cents = precoRevenda(i.produto, i.variacao);
-    exigir(i.preco_cents !== null, `${i.produto.nome} ainda não tem preço de revenda.`);
-  }
+  // A vendedora vende pelo preço da loja; o preço de revenda só entra no repasse (repasseDosItens)
   // Preço do item editável na hora da venda (só sócios): o sugerido continua sendo o do cadastro
   const subtotalSugerido = subtotalDe(itens);
   b.itens.forEach((orig, n) => {
@@ -97,7 +98,7 @@ function valoresDaVenda(u, b) {
   const reducaoPreco = Math.max(subtotalSugerido - subtotal, 0); // baixar o preço conta no limite de desconto
   let cupom = null;
   if (limpar(b.cupom, 40)) {
-    exigir(!revendedora, 'Cupom não vale nas vendas da revenda (o valor já é o preço de revenda).');
+    exigir(!revendedora, 'Cupom não vale nas vendas da revenda.');
     cupom = validarCupom(b.cupom, subtotal);
     exigir(cupom.tipo !== 'frete', 'Cupom de frete grátis não vale no PDV.');
   }
@@ -217,7 +218,6 @@ export function rotasVendas(r) {
     const sinal = b.sinal_cents === undefined || b.sinal_cents === null || b.sinal_cents === '' ? null : Math.round(Number(b.sinal_cents));
     if (sinal !== null) {
       exigir(encomendados.length, 'Sinal só em venda com item encomendado.');
-      exigir(!revendedora, 'Sinal não vale nas vendas da revenda (o acerto com a loja é pelo preço de revenda).');
       exigir(Number.isFinite(sinal) && sinal >= 1 && sinal < total, `O sinal precisa ser maior que zero e menor que o total (${reaisBr(total)}).`);
     }
     const pago = sinal ?? total;
@@ -242,8 +242,9 @@ export function rotasVendas(r) {
       );
       if (cupom) db.prepare('UPDATE cupons SET usos = usos + 1 WHERE codigo = ?').run(cupom.codigo);
       pedidoId = Number(info.lastInsertRowid);
+      if (revendedora) db.prepare('UPDATE pedidos SET repasse_cents = ? WHERE id = ?').run(repasseDosItens(itens), pedidoId);
       gravarKit({ id: pedidoId, insumos_usados: '[]' }, kit);
-      registrarHistorico(pedidoId, status, `Venda no PDV por ${u.nome} (${FORMAS_PDV[b.forma_pagamento]})${revendedora ? ' — preço de revenda' : ''}`
+      registrarHistorico(pedidoId, status, `Venda no PDV por ${u.nome} (${FORMAS_PDV[b.forma_pagamento]})${revendedora ? ' — venda da revenda' : ''}`
         + (encomendados.length ? ` — ${encomendados.reduce((n, i) => n + i.quantidade, 0)} peça(s) encomendada(s), prazo ${prazo} dia(s)` : '')
         + (sinal !== null ? ` — sinal de ${reaisBr(sinal)}, falta ${reaisBr(total - sinal)} na retirada` : ''));
       if (encomendados.length) enviarParaProducao(codigo, `PDV — ${cliente.nome}`, encomendados.map((i) => ({ ...i, indice: itensPedido.indexOf(i) })));
@@ -393,29 +394,46 @@ export function rotasVendas(r) {
     const de = data(query.get('de')), ate = data(query.get('ate'));
     const dentro = (em) => { const d = String(em || '').slice(0, 10); return (!de || d >= de) && (!ate || d <= ate); };
 
-    const pedidos = db.prepare(`SELECT id, codigo, status, cliente_nome, subtotal_cents, desconto_cents, total_cents, forma_pagamento, itens, criado_em, pago_cents, pagamentos
+    const pedidos = db.prepare(`SELECT id, codigo, status, cliente_nome, subtotal_cents, desconto_cents, total_cents, forma_pagamento, itens, criado_em, pago_cents, pagamentos, repasse_cents
       FROM pedidos WHERE origem = 'pdv' AND vendedor_id = ? AND status != 'cancelado' ORDER BY id DESC`).all(alvo.id);
-    // Preço da loja × revenda de cada venda (guardado na encomenda de revenda que a venda gera)
-    const lojaPorCodigo = new Map(db.prepare("SELECT pedido_codigo, itens FROM revenda_pedidos WHERE usuario_id = ? AND pedido_codigo != ''").all(alvo.id)
-      .map((x) => [x.pedido_codigo, lerJson(x.itens)]));
+    // Repasse: o valor gravado na venda (ou ajustado pelo sócio); sem ele, calcula pelo preço de revenda atual dos produtos
+    const produtoDe = (id) => db.prepare('SELECT * FROM produtos WHERE id = ?').get(id);
+    const repasseDe = (p, itens) => {
+      if (p.repasse_cents !== null && p.repasse_cents !== undefined) return { cents: p.repasse_cents, ajustado: true };
+      const prods = itens.map((i) => ({ produto: produtoDe(i.produto_id), variacao: i.variacao, quantidade: i.quantidade }));
+      return { cents: prods.every((i) => i.produto) ? repasseDosItens(prods) : null, ajustado: false };
+    };
 
     const vendas = [], extrato = [];
     for (const p of pedidos) {
       const pg = pagamentosDaVenda(p);
-      const itensRev = lojaPorCodigo.get(p.codigo) || [];
-      const loja = itensRev.reduce((s, i) => s + (i.preco_loja_cents ?? i.preco_cents) * i.quantidade, 0);
+      const itensVenda = lerJson(p.itens);
+      const rep = repasseDe(p, itensVenda);
       if (dentro(p.criado_em)) {
-        vendas.push({ codigo: p.codigo, data: p.criado_em, cliente: p.cliente_nome, status: p.status, itens: lerJson(p.itens).map((i) => ({ nome: i.nome, variacao: i.variacao, cor: i.cor, quantidade: i.quantidade, preco_cents: i.preco_cents })),
+        vendas.push({ codigo: p.codigo, data: p.criado_em, cliente: p.cliente_nome, status: p.status, itens: itensVenda.map((i) => ({ nome: i.nome, variacao: i.variacao, cor: i.cor, quantidade: i.quantidade, preco_cents: i.preco_cents })),
           total_cents: p.total_cents, desconto_cents: p.desconto_cents, pago_cents: pg.pago_cents, saldo_cents: pg.saldo_cents,
-          repasse_cents: p.subtotal_cents, loja_cents: loja, margem_cents: Math.max(loja - p.subtotal_cents, 0) });
+          repasse_cents: rep.cents, repasse_ajustado: rep.ajustado, margem_cents: rep.cents === null ? null : p.total_cents - rep.cents });
       }
       for (const x of pg.pagamentos) if (dentro(x.em)) extrato.push({ data: x.em, codigo: p.codigo, cliente: p.cliente_nome, forma: x.forma, tipo: x.tipo, valor_cents: x.valor_cents });
     }
     extrato.sort((a, b) => String(b.data).localeCompare(String(a.data)));
-    const soma = (lista, campo) => lista.reduce((s, x) => s + x[campo], 0);
+    const soma = (lista, campo) => lista.reduce((s, x) => s + (x[campo] ?? 0), 0);
     sendJson(res, 200, { vendedora: alvo, de, ate, formas: FORMAS_PDV, vendas, extrato,
       resumo: { vendas: vendas.length, vendido_cents: soma(vendas, 'total_cents'), recebido_cents: soma(extrato, 'valor_cents'), a_receber_cents: soma(vendas, 'saldo_cents'),
-        repasse_cents: soma(vendas, 'repasse_cents'), margem_cents: soma(vendas, 'margem_cents') } });
+        repasse_cents: soma(vendas, 'repasse_cents'), margem_cents: soma(vendas, 'margem_cents'), repasse_pendentes: vendas.filter((v) => v.repasse_cents === null).length } });
+  });
+
+  // Sócio ajusta o repasse de uma venda da vendedora (vazio = volta a calcular pelo preço de revenda dos produtos)
+  r.put('/api/admin/vendas/:codigo/repasse', async (req, res, { params }) => {
+    exigirAdmin(req);
+    const p = db.prepare("SELECT id FROM pedidos WHERE codigo = ? AND origem = 'pdv'").get(limpar(params.codigo, 40));
+    if (!p) throw new HttpError(404, 'Venda não encontrada.');
+    const b = await readJson(req);
+    const vazio = b.repasse === undefined || b.repasse === null || String(b.repasse).trim() === '';
+    const cents = vazio ? null : reais(b.repasse);
+    exigir(vazio || (Number.isFinite(cents) && cents >= 0), 'Valor de repasse inválido.');
+    db.prepare('UPDATE pedidos SET repasse_cents = ? WHERE id = ?').run(cents, p.id);
+    sendJson(res, 200, { ok: true, repasse_cents: cents });
   });
 
   // ---------- Encomendas de revenda ----------
