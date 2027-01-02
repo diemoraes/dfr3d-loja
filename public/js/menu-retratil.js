@@ -11,14 +11,13 @@ window.MenuRetratil = (() => {
   function ligar() {
     const admin = document.querySelector('.admin'), aside = admin?.querySelector('aside');
     if (!admin || !aside || admin.querySelector('.menu-alca')) return;
-    const alca = botao('menu-alca', 'Recolher o menu', '‹');        // computador
-    const esconder = botao('menu-esconder', 'Esconder o menu', '⌄'); // celular
+    const alca = botao('menu-alca', 'Recolher o menu', '');        // computador
+    const esconder = botao('menu-esconder', 'Esconder o menu', ''); // celular
     const mostrar = botao('menu-mostrar', 'Mostrar o menu', '☰ Menu'); // celular
     aside.prepend(esconder);
     admin.append(alca, mostrar);
     const definir = (oculto) => {
       admin.classList.toggle('menu-oculto', oculto);
-      alca.textContent = oculto ? '›' : '‹';
       alca.setAttribute('aria-label', oculto ? 'Mostrar o menu' : 'Recolher o menu'); alca.title = alca.getAttribute('aria-label');
       try { localStorage.setItem(CHAVE, oculto ? '1' : '0'); } catch {}
     };

@@ -122,8 +122,8 @@
       // O cartão não adiciona sozinho: "Detalhes" mostra tudo do produto e "Adicionar" manda para o carrinho
       return `<div class="card-pdv ${esgotado ? 'esgotado' : ''}">
         <div class="mini-foto" data-detalhes="${p.id}" style="cursor:pointer">${foto(p.imagens[0])}</div><div class="nome">${esc(p.nome)}</div>${preco}${rep}${estoque}
-        <div class="acoes-card"><button type="button" class="btn pequeno contorno" data-detalhes="${p.id}" aria-label="Ver detalhes de ${esc(p.nome)}"><span>🔍 Detalhes</span></button>
-          <button type="button" class="btn pequeno" data-produto="${p.id}" aria-label="Adicionar ${esc(p.nome)} ao carrinho"><span>+ Adicionar</span></button></div></div>`;
+        <div class="acoes-card"><button type="button" class="btn pequeno contorno" data-detalhes="${p.id}" aria-label="Ver detalhes de ${esc(p.nome)}" title="Ver detalhes"><span aria-hidden="true">🔍</span></button>
+          <button type="button" class="btn pequeno" data-produto="${p.id}" aria-label="Adicionar ${esc(p.nome)} ao carrinho" title="Adicionar"><span aria-hidden="true">＋</span></button></div></div>`;
     }).join('');
   }
 
@@ -400,7 +400,7 @@
       <div class="pdv ${carrinhoRecolhido ? 'carrinho-fechado' : ''}" id="pdv-area">
         <div class="grade-pdv" id="grade"></div>
         <form class="caixa carrinho-pdv ${carrinhoRecolhido ? 'recolhido' : ''}" id="form-pdv">
-          <button type="button" class="cab-carrinho" id="retrair-carrinho" aria-expanded="${!carrinhoRecolhido}"><span>🛒 Carrinho <span class="suave" id="resumo-carrinho"></span></span><span class="seta">▾</span></button>
+          <button type="button" class="cab-carrinho" id="retrair-carrinho" aria-expanded="${!carrinhoRecolhido}"><span>🛒 Carrinho <span class="suave" id="resumo-carrinho"></span></span><span class="seta" aria-hidden="true"></span></button>
           <div id="itens-pdv"></div>
           <div class="resumo" style="position:static" id="totais-pdv"></div>
           ${me.papel !== 'vendedora' ? `<div class="campo"><label for="pdv-cupom">Cupom</label><div class="copiar">
@@ -416,7 +416,7 @@
           <div class="campo"><label for="pdv-obs">Observação <span class="suave">(opcional)</span></label><input id="pdv-obs" autocomplete="off"></div>
           <button class="btn bloco" id="finalizar"><span>Finalizar venda</span></button>
         </form>
-        <button type="button" class="carrinho-alca" id="alca-carrinho" aria-label="Recolher o carrinho"><span class="a-seta">›</span><span>🛒</span><span class="a-n" id="a-n"></span></button>
+        <button type="button" class="carrinho-alca" id="alca-carrinho" aria-label="Recolher o carrinho"><span class="a-seta" aria-hidden="true"></span><span>🛒</span><span class="a-n" id="a-n"></span></button>
       </div>
       <h2 style="margin-top:2rem">Vendas de hoje ${socio ? '' : '(suas)'}</h2>
       <div class="cards-resumo">
@@ -492,7 +492,6 @@
       $('#form-pdv').classList.toggle('recolhido', carrinhoRecolhido);
       $('#pdv-area').classList.toggle('carrinho-fechado', carrinhoRecolhido);
       $('#retrair-carrinho').setAttribute('aria-expanded', String(!carrinhoRecolhido));
-      $('#alca-carrinho').querySelector('.a-seta').textContent = carrinhoRecolhido ? '‹' : '›';
       $('#alca-carrinho').setAttribute('aria-label', carrinhoRecolhido ? 'Abrir o carrinho' : 'Recolher o carrinho');
     };
     $('#retrair-carrinho').onclick = () => { carrinhoRecolhido = !carrinhoRecolhido; aplicarRecolhido(); };
