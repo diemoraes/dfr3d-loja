@@ -122,6 +122,7 @@ window.ProdutoForm = (() => {
       $('#p-ativo').closest('div').hidden = true; // não vai para a loja
       $('#preco-canais-info').hidden = true;
       $('#p-estoque').required = false;
+      $('#p-revenda').required = false; // na ideia nem o valor de repasse da vendedora é obrigatório
       $('#p-preco').placeholder = 'opcional na ideia';
       document.querySelector('.acoes-gaveta a[href^="/produto/"]')?.remove();
     }

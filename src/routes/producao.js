@@ -666,20 +666,20 @@ export function rotasProducao(r) {
     exigir(!email || /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email), 'E-mail inválido.');
     const site = limpar(b.site, 300);
     exigir(!site || /^https?:\/\//i.test(site), 'O site precisa começar com http:// ou https://.');
-    return [nome, limpar(b.contato, 120), limpar(b.telefone, 30), email, site, limpar(b.documento, 30), limpar(b.observacoes, 1000), b.ativo === false ? 0 : 1];
+    return [nome, limpar(b.contato, 120), limpar(b.telefone, 30), email, site, limpar(b.documento, 30), limpar(b.observacoes, 1000), b.ativo === false ? 0 : 1, limpar(b.endereco, 300)];
   };
   const nomeDuplicado = (e) => { if (/UNIQUE|Duplicate/i.test(e.message)) throw new HttpError(400, 'Já existe um fornecedor com esse nome.'); throw e; };
   r.post('/api/admin/producao/fornecedores', async (req, res) => {
     exigirUsuario(req);
     let id;
-    try { id = Number(db.prepare('INSERT INTO fornecedores (nome, contato, telefone, email, site, documento, observacoes, ativo) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(...dadosFornecedor(await readJson(req))).lastInsertRowid); }
+    try { id = Number(db.prepare('INSERT INTO fornecedores (nome, contato, telefone, email, site, documento, observacoes, ativo, endereco) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(...dadosFornecedor(await readJson(req))).lastInsertRowid); }
     catch (e) { nomeDuplicado(e); }
     sendJson(res, 201, { ok: true, id });
   });
   r.put('/api/admin/producao/fornecedores/:id', async (req, res, { params }) => {
     exigirUsuario(req);
     const f = buscar('fornecedores', params.id, 'Fornecedor');
-    try { db.prepare('UPDATE fornecedores SET nome = ?, contato = ?, telefone = ?, email = ?, site = ?, documento = ?, observacoes = ?, ativo = ? WHERE id = ?').run(...dadosFornecedor(await readJson(req)), f.id); }
+    try { db.prepare('UPDATE fornecedores SET nome = ?, contato = ?, telefone = ?, email = ?, site = ?, documento = ?, observacoes = ?, ativo = ?, endereco = ? WHERE id = ?').run(...dadosFornecedor(await readJson(req)), f.id); }
     catch (e) { nomeDuplicado(e); }
     sendJson(res, 200, { ok: true });
   });
@@ -707,17 +707,19 @@ export function rotasProducao(r) {
     // Custo: por kg quando a unidade é grama (filamento); senão por unidade ou por metro
     const naVenda = Math.floor(Number(b.na_venda) || 0);
     exigir(NA_VENDA[naVenda], 'Opção "na venda" inválida.');
-    return [nome, b.tipo, limpar(b.cor, 60), b.unidade, estoque, minimo, centavosOuNulo(b.custo, 'Custo'), limpar(b.observacoes, 1000), b.ativo === false ? 0 : 1, naVenda];
+    const fornecedorId = resolverFornecedor({ fornecedor: b.fornecedor }); // loja onde costuma comprar; nome novo entra no cadastro de fornecedores
+    return [nome, b.tipo, limpar(b.cor, 60), b.unidade, estoque, minimo, centavosOuNulo(b.custo, 'Custo'), limpar(b.observacoes, 1000), b.ativo === false ? 0 : 1, naVenda,
+      limpar(b.marca, 120), limpar(b.cor_nome, 120), fornecedorId];
   };
   r.post('/api/admin/producao/insumos', async (req, res) => {
     exigirUsuario(req);
-    const info = db.prepare('INSERT INTO insumos (nome, tipo, cor, unidade, estoque, estoque_minimo, custo_cents, observacoes, ativo, na_venda) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(...dadosInsumo(await readJson(req)));
+    const info = db.prepare('INSERT INTO insumos (nome, tipo, cor, unidade, estoque, estoque_minimo, custo_cents, observacoes, ativo, na_venda, marca, cor_nome, fornecedor_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(...dadosInsumo(await readJson(req)));
     sendJson(res, 201, { ok: true, id: Number(info.lastInsertRowid) });
   });
   r.put('/api/admin/producao/insumos/:id', async (req, res, { params }) => {
     exigirUsuario(req);
     const i = buscar('insumos', params.id, 'Insumo');
-    db.prepare('UPDATE insumos SET nome = ?, tipo = ?, cor = ?, unidade = ?, estoque = ?, estoque_minimo = ?, custo_cents = ?, observacoes = ?, ativo = ?, na_venda = ? WHERE id = ?').run(...dadosInsumo(await readJson(req)), i.id);
+    db.prepare('UPDATE insumos SET nome = ?, tipo = ?, cor = ?, unidade = ?, estoque = ?, estoque_minimo = ?, custo_cents = ?, observacoes = ?, ativo = ?, na_venda = ?, marca = ?, cor_nome = ?, fornecedor_id = ? WHERE id = ?').run(...dadosInsumo(await readJson(req)), i.id);
     sendJson(res, 200, { ok: true });
   });
   // Compra: soma ao estoque e recalcula o custo médio (o que sobrou + o que chegou)

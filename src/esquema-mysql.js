@@ -233,6 +233,7 @@ export const TABELAS_MYSQL = [
     nome VARCHAR(160) NOT NULL,
     tipo VARCHAR(20) NOT NULL DEFAULT 'outro',
     cor ${V(60)},
+    marca ${V(120)}, cor_nome ${V(120)}, fornecedor_id INT NULL,
     unidade VARCHAR(10) NOT NULL DEFAULT 'un',
     estoque INT NOT NULL DEFAULT 0,
     estoque_minimo INT DEFAULT 0,
@@ -280,7 +281,7 @@ export const TABELAS_MYSQL = [
   `CREATE TABLE IF NOT EXISTS fornecedores (
     id INT AUTO_INCREMENT PRIMARY KEY,
     nome VARCHAR(120) NOT NULL UNIQUE,
-    contato ${V(120)}, telefone ${V(30)}, email ${V(160)}, site ${V(300)}, documento ${V(30)},
+    contato ${V(120)}, telefone ${V(30)}, email ${V(160)}, site ${V(300)}, documento ${V(30)}, endereco ${V(300)},
     observacoes TEXT,
     ativo TINYINT DEFAULT 1,
     criado_em ${AGORA}

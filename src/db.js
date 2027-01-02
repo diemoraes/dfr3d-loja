@@ -362,6 +362,10 @@ adicionarColuna('pedidos', 'vendedor_id', 'INTEGER');                   // quem 
 adicionarColuna('producao_cartoes', 'filamentos', "TEXT DEFAULT '[]'");
 adicionarColuna('producao_cartoes', 'ams', 'INTEGER DEFAULT 0');
 adicionarColuna('producao_cartoes', 'tempo_min', 'INTEGER');
+adicionarColuna('insumos', 'marca', "TEXT DEFAULT ''");
+adicionarColuna('insumos', 'cor_nome', "TEXT DEFAULT ''");                   // nome da cor como vem na embalagem (ex.: Jade White)
+adicionarColuna('insumos', 'fornecedor_id', 'INTEGER');                     // loja onde costuma comprar
+adicionarColuna('fornecedores', 'endereco', "TEXT DEFAULT ''");            // endereço físico da loja
 adicionarColuna('insumos', 'custo_cents', 'INTEGER');
 adicionarColuna('producao_cartoes', 'concluido_em', 'TEXT');            // quando chegou em Pronto
 adicionarColuna('producao_cartoes', 'prioridade_ordem', 'INTEGER');     // Linha de produção: nº de prioridade definido à mão (vazio = por ordem de chegada)
@@ -425,6 +429,10 @@ if (ehMysql) {
   adicionarColunaMysql('producao_cartoes', 'filamentos', 'TEXT');
   adicionarColunaMysql('producao_cartoes', 'ams', 'TINYINT DEFAULT 0');
   adicionarColunaMysql('producao_cartoes', 'tempo_min', 'INT NULL');
+  adicionarColunaMysql('insumos', 'marca', 'VARCHAR(120) NULL');
+  adicionarColunaMysql('insumos', 'cor_nome', 'VARCHAR(120) NULL');
+  adicionarColunaMysql('insumos', 'fornecedor_id', 'INT NULL');
+  adicionarColunaMysql('fornecedores', 'endereco', 'VARCHAR(300) NULL');
   adicionarColunaMysql('insumos', 'custo_cents', 'INT NULL');
   adicionarColunaMysql('producao_cartoes', 'concluido_em', 'DATETIME NULL');
   adicionarColunaMysql('producao_cartoes', 'custo_cents', 'INT NULL');

@@ -336,3 +336,11 @@ div.card-pdv { cursor: default; }
 .acoes-ideia .btn { flex: 1 1 100%; }
 .acoes-ideia .btn:first-child { flex-basis: 100%; }
 .card-pdv .link-btn { justify-self: start; }
+
+/* /vendas no celular: a barra de baixo tem muitas abas — rola para os lados em vez de cortar (Ideias, Perfil, Senha…) */
+@media (max-width: 800px) {
+  .pagina-vendas .admin aside { overflow-x: auto; justify-content: flex-start; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .pagina-vendas .admin aside::-webkit-scrollbar { display: none; }
+  .pagina-vendas .admin aside button, .pagina-vendas .admin aside .rodape-menu a { flex: 0 0 auto; white-space: nowrap; }
+  .pagina-vendas .admin aside .rodape-menu { flex: 0 0 auto; }
+}
