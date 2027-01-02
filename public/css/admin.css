@@ -165,3 +165,12 @@ tbody tr:hover { background: var(--painel); }
   .pagina-vendas .toast { bottom: calc(130px + env(safe-area-inset-bottom)); opacity: 0; pointer-events: none; transition: transform .3s, opacity .3s; }
   .pagina-vendas .toast.visivel { opacity: 1; pointer-events: auto; }
 }
+/* Kit da venda: botões de um toque */
+.kit-venda { display: flex; flex-wrap: wrap; gap: .45rem; }
+.kit-chip { display: flex; align-items: center; border: 1px solid var(--linha); border-radius: 999px; background: var(--painel); overflow: hidden; }
+.kit-chip.ativo { border-color: var(--verde); background: rgba(34, 197, 94, .12); }
+.kit-chip > button { background: none; border: 0; color: inherit; font: inherit; font-size: .88rem; padding: .5rem .85rem; cursor: pointer; }
+.kit-qtd { display: flex; align-items: center; gap: .15rem; padding-right: .3rem; }
+.kit-qtd button { background: #0d0d10; border: 0; color: #fff; width: 28px; height: 28px; border-radius: 50%; cursor: pointer; font-size: 1rem; line-height: 1; }
+.kit-qtd b { min-width: 1.2rem; text-align: center; font-size: .88rem; }
+@media (max-width: 800px) { .kit-chip > button { padding: .65rem .9rem; } .kit-qtd button { width: 34px; height: 34px; } }

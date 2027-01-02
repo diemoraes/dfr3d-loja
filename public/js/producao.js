@@ -376,12 +376,18 @@ window.Producao = (() => {
 
   // ---------- Insumos ----------
   function insumos(el, esc) {
+    const padrao = dados.insumos.filter((i) => i.ativo && i.na_venda === 2);
+    const custoPadrao = Math.round(padrao.reduce((s, i) => s + KitVenda.custoDe(i, 1), 0));
     el.innerHTML = `<div class="cabecalho" style="margin-bottom:1rem"><span class="suave">Filamentos, argolas, sacos, embalagens e tudo que a produção gasta.</span>
         <button class="btn pequeno" id="novo-insumo"><span>+ Novo insumo</span></button></div>
+      <div class="caixa" style="padding:1rem">
+        <strong>📦 Kit de cada venda:</strong> ${padrao.length ? `${padrao.map((i) => esc(nomeInsumo(i))).join(' + ')} = <b>${ctx.brl(custoPadrao)}</b> por venda
+          ${padrao.some((i) => i.custo_cents == null) ? '<span class="suave">(falta o custo de algum item)</span>' : ''}` : '<span class="suave">nenhum item marcado como "Vai em toda venda".</span>'}
+        <div class="ajuda">Use esse valor para compor o preço. No PDV e no pedido, esses itens já vêm marcados; os de "Escolher na venda" aparecem para tocar.</div></div>
       ${dados.insumos.length ? `<div class="tabela-wrap"><table><thead><tr><th>Insumo</th><th>Tipo</th><th>Estoque</th><th>Mínimo</th><th>Custo</th></tr></thead><tbody>
         ${dados.insumos.map((i) => `<tr data-insumo="${i.id}" ${i.ativo ? '' : 'style="opacity:.5"'}>
           <td><strong>${esc(i.nome)}</strong>${i.cor ? ` <span class="suave">· ${esc(i.cor)}</span>` : ''}${i.observacoes ? `<div class="suave" style="font-size:.8rem">${esc(i.observacoes)}</div>` : ''}</td>
-          <td>${esc(dados.tipos[i.tipo] || i.tipo)}</td>
+          <td>${esc(dados.tipos[i.tipo] || i.tipo)}${i.na_venda ? `<div class="suave" style="font-size:.78rem">📦 ${i.na_venda === 2 ? 'toda venda' : 'na venda'}</div>` : ''}</td>
           <td><strong ${i.estoque <= i.estoque_minimo ? 'class="vermelho"' : ''}>${i.estoque.toLocaleString('pt-BR')} ${esc(i.unidade)}</strong>${i.estoque <= i.estoque_minimo ? ' ⚠️' : ''}</td>
           <td>${i.estoque_minimo.toLocaleString('pt-BR')} ${esc(i.unidade)}</td>
           <td>${i.custo_cents == null ? '<span class="suave">—</span>' : `${ctx.brl(i.custo_cents)} <span class="suave">${porUnidade(i.unidade)}</span>`}</td></tr>`).join('')}
@@ -393,7 +399,7 @@ window.Producao = (() => {
   function editarInsumo(i) {
     const { esc, brl } = ctx;
     const novo = !i.id;
-    i = { nome: '', tipo: 'filamento', cor: '', unidade: 'g', estoque: 0, estoque_minimo: 0, observacoes: '', ativo: 1, custo_cents: null, ...i };
+    i = { nome: '', tipo: 'filamento', cor: '', unidade: 'g', estoque: 0, estoque_minimo: 0, observacoes: '', ativo: 1, custo_cents: null, na_venda: 0, ...i };
     const unicos = (l) => [...new Set(l.map((x) => String(x || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
     const opcoes = (l) => unicos(l).map((x) => `<option value="${esc(x)}">`).join('');
     // Quantidade da compra: filamento em kg (guardado em gramas); os outros na própria unidade
@@ -425,6 +431,8 @@ window.Producao = (() => {
           <div class="campo"><label for="i-custo">Custo (R$) <span class="suave" id="i-custo-un">${porUnidade(i.unidade)}</span></label><input id="i-custo" inputmode="decimal" value="${reaisTexto(i.custo_cents)}" placeholder="calculado pelas compras"></div>
           <div class="campo"><label for="i-min">Avisar abaixo de</label><input id="i-min" type="number" min="0" value="${i.estoque_minimo}"></div>
         </div>
+        <div class="campo"><label for="i-venda">📦 Na venda</label><select id="i-venda">${Object.entries(dados.na_venda).map(([k, v]) => `<option value="${k}" ${Number(k) === (i.na_venda || 0) ? 'selected' : ''}>${v}</option>`).join('')}</select>
+          <div class="ajuda">Sacola, cartão de visita, cartão de agradecimento…: "Vai em toda venda" já vem marcado no PDV e no pedido.</div></div>
         <div class="campo"><label for="i-obs">Marca / observações</label><input id="i-obs" value="${esc(i.observacoes)}" list="ins-obs" placeholder="Marca, material…"></div>
         <label class="toggle"><input type="checkbox" id="i-ativo" ${i.ativo ? 'checked' : ''}> Em uso</label>
         <div class="acoes-gaveta"><button class="btn"><span>${novo ? 'Criar' : 'Salvar'}</span></button>
@@ -440,7 +448,10 @@ window.Producao = (() => {
     $('#cp-qtd').oninput = resumoCompra; $('#cp-valor').oninput = resumoCompra;
     const trocarUnidade = () => { const u = $('#i-uni').value; $('#i-custo-un').textContent = porUnidade(u); $('#cp-un').textContent = unCompra(u); resumoCompra(); };
     $('#i-uni').onchange = trocarUnidade;
-    $('#i-tipo').onchange = (e) => { if (e.target.value === 'filamento') { $('#i-uni').value = 'g'; trocarUnidade(); } };
+    $('#i-tipo').onchange = (e) => {
+      if (e.target.value === 'filamento') { $('#i-uni').value = 'g'; trocarUnidade(); }
+      else if (['saco', 'embalagem', 'cartao'].includes(e.target.value)) { $('#i-uni').value = 'un'; trocarUnidade(); if ($('#i-venda').value === '0') $('#i-venda').value = '1'; }
+    };
     // Nome já usado: sugere tipo/unidade/marca do insumo parecido
     $('#i-nome').addEventListener('change', () => {
       const igual = dados.insumos.find((x) => x.id !== i.id && x.nome.toLowerCase() === $('#i-nome').value.trim().toLowerCase());
@@ -458,7 +469,7 @@ window.Producao = (() => {
       const temCompra = $('#cp-qtd').value.trim() || $('#cp-valor').value.trim();
       if (temCompra && (!(qtdBase() > 0) || !Number.isFinite(centavos($('#cp-valor').value)))) return ctx.toast('Na compra, informe a quantidade e o valor pago.');
       const corpo = { custo: $('#i-custo').value, nome: $('#i-nome').value, tipo: $('#i-tipo').value, cor: $('#i-cor').value, unidade: $('#i-uni').value,
-        estoque: Number($('#i-est').value || 0), estoque_minimo: $('#i-min').value, observacoes: $('#i-obs').value, ativo: $('#i-ativo').checked };
+        estoque: Number($('#i-est').value || 0), estoque_minimo: $('#i-min').value, observacoes: $('#i-obs').value, ativo: $('#i-ativo').checked, na_venda: $('#i-venda').value };
       try {
         const r = await ctx.api(novo ? '/api/admin/producao/insumos' : '/api/admin/producao/insumos/' + i.id, { method: novo ? 'POST' : 'PUT', body: corpo });
         if (temCompra) await ctx.api(`/api/admin/producao/insumos/${novo ? r.id : i.id}/compras`, { method: 'POST',
@@ -563,6 +574,7 @@ window.Producao = (() => {
         ${card('Peças perdidas', `<span class="${r.perdas.pecas ? 'vermelho' : ''}">${r.perdas.pecas}</span>`, `taxa de perda ${r.perdas.taxa_pct.toLocaleString('pt-BR')}% · ${kg(r.perdas.gramas)}`)}
         ${card('Custo das perdas', brl(r.perdas.custo_cents))}
         ${card('Compras de insumos', brl(r.compras.valor_cents), `${r.compras.itens.length} compra(s)`)}
+        ${card('Kit das vendas', brl(r.vendas.custo_kit_cents), 'sacolas, cartões e brindes')}
       </div>
       <p class="ajuda" style="margin-top:-1rem">Produção conta as peças que chegaram em <b>Pronto</b> no período (as importadas da planilha como já feitas não entram). O custo usa o preço médio dos insumos quando a peça ficou pronta.</p>
       <h3>Por peça: vendido × produzido</h3>

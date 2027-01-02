@@ -83,7 +83,8 @@ export const TABELAS_MYSQL = [
     rastreio_status ${V(40)},
     rastreio_verificado ${V(20)},
     vendedor_id INT NULL, -- quem registrou a venda no PDV
-    insumos_usados TEXT, -- sacolas do PDV [{insumo_id, quantidade}]
+    insumos_usados TEXT, -- kit da venda [{insumo_id, quantidade}]
+    custo_insumos_cents INT DEFAULT 0,
     INDEX idx_pedidos_status (status),
     INDEX idx_pedidos_email (cliente_email),
     INDEX idx_pedidos_cliente (cliente_id)
@@ -228,6 +229,7 @@ export const TABELAS_MYSQL = [
     estoque INT NOT NULL DEFAULT 0,
     estoque_minimo INT DEFAULT 0,
     custo_cents INT NULL,
+    na_venda TINYINT DEFAULT 0,
     observacoes TEXT,
     ativo TINYINT DEFAULT 1,
     criado_em ${AGORA}

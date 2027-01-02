@@ -4,7 +4,8 @@ import { sendJson, readJson, HttpError, limpar, exigir, reais } from '../http.js
 import { exigirAdmin } from '../auth.js';
 
 export const COLUNAS_PRODUCAO = { ideias: 'Ideias', fila: 'A imprimir', imprimindo: 'Imprimindo', acabamento: 'Acabamento', pronto: 'Pronto' };
-export const TIPOS_INSUMO = { filamento: 'Filamento', argola: 'Argola', nfc: 'Tag NFC', saco: 'Saco / sacola', embalagem: 'Embalagem', outro: 'Outro' };
+export const TIPOS_INSUMO = { filamento: 'Filamento', argola: 'Argola', nfc: 'Tag NFC', saco: 'Saco / sacola', embalagem: 'Embalagem', cartao: 'Cartão / impresso', outro: 'Outro' };
+export const NA_VENDA = { 0: 'Não aparece na venda', 1: 'Escolher na venda', 2: 'Vai em toda venda' };
 export const UNIDADES = { g: 'gramas', un: 'unidades', m: 'metros' };
 
 function transacao(fn) {
@@ -152,7 +153,7 @@ function relatorio(de, ate) {
   };
 
   // Vendas: pedidos pagos/entregues (loja, PDV, encomendas) + encomendas de revenda entregues fora do PDV
-  const vendas = { pedidos: 0, pecas: 0, receita_cents: 0, por_origem: {} };
+  const vendas = { pedidos: 0, pecas: 0, receita_cents: 0, custo_kit_cents: 0, por_origem: {} };
   const somarVenda = (origem, total, itens) => {
     vendas.pedidos++; vendas.receita_cents += total;
     const o = (vendas.por_origem[origem] ||= { pedidos: 0, receita_cents: 0 });
@@ -162,7 +163,8 @@ function relatorio(de, ate) {
       l.vendidas += i.quantidade; l.receita_cents += i.preco_cents * i.quantidade; vendas.pecas += i.quantidade;
     }
   };
-  for (const p of db.prepare("SELECT origem, total_cents, itens FROM pedidos WHERE status NOT IN ('aguardando_pagamento','cancelado') AND criado_em >= ? AND criado_em <= ?").all(ini, fim)) {
+  for (const p of db.prepare("SELECT origem, total_cents, itens, custo_insumos_cents FROM pedidos WHERE status NOT IN ('aguardando_pagamento','cancelado') AND criado_em >= ? AND criado_em <= ?").all(ini, fim)) {
+    vendas.custo_kit_cents += p.custo_insumos_cents || 0;
     somarVenda(p.origem === 'pdv' ? 'pdv' : p.origem === 'encomenda' ? 'encomenda' : 'loja', p.total_cents, lerJson(p.itens));
   }
   for (const r of db.prepare("SELECT total_cents, itens FROM revenda_pedidos WHERE status = 'entregue' AND pedido_codigo = '' AND atualizado_em >= ? AND atualizado_em <= ?").all(ini, fim)) {
@@ -273,7 +275,7 @@ export function rotasProducao(r) {
   r.get('/api/admin/producao', (req, res) => {
     exigirAdmin(req);
     sendJson(res, 200, {
-      colunas: COLUNAS_PRODUCAO, tipos: TIPOS_INSUMO, unidades: UNIDADES,
+      colunas: COLUNAS_PRODUCAO, tipos: TIPOS_INSUMO, unidades: UNIDADES, na_venda: NA_VENDA,
       agora: dataHoraLocal(), // relógio do servidor, para o tempo que falta das impressões
       cartoes: db.prepare('SELECT * FROM producao_cartoes ORDER BY coluna, posicao, id').all().map(cartaoSaida),
       impressoras: db.prepare('SELECT * FROM impressoras ORDER BY ativo DESC, nome').all(),
@@ -516,17 +518,19 @@ export function rotasProducao(r) {
     const estoque = Math.round(Number(b.estoque) || 0), minimo = Math.max(0, Math.round(Number(b.estoque_minimo) || 0));
     exigir(Math.abs(estoque) <= 100_000_000, 'Estoque inválido.');
     // Custo: por kg quando a unidade é grama (filamento); senão por unidade ou por metro
-    return [nome, b.tipo, limpar(b.cor, 60), b.unidade, estoque, minimo, centavosOuNulo(b.custo, 'Custo'), limpar(b.observacoes, 1000), b.ativo === false ? 0 : 1];
+    const naVenda = Math.floor(Number(b.na_venda) || 0);
+    exigir(NA_VENDA[naVenda], 'Opção "na venda" inválida.');
+    return [nome, b.tipo, limpar(b.cor, 60), b.unidade, estoque, minimo, centavosOuNulo(b.custo, 'Custo'), limpar(b.observacoes, 1000), b.ativo === false ? 0 : 1, naVenda];
   };
   r.post('/api/admin/producao/insumos', async (req, res) => {
     exigirAdmin(req);
-    const info = db.prepare('INSERT INTO insumos (nome, tipo, cor, unidade, estoque, estoque_minimo, custo_cents, observacoes, ativo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(...dadosInsumo(await readJson(req)));
+    const info = db.prepare('INSERT INTO insumos (nome, tipo, cor, unidade, estoque, estoque_minimo, custo_cents, observacoes, ativo, na_venda) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(...dadosInsumo(await readJson(req)));
     sendJson(res, 201, { ok: true, id: Number(info.lastInsertRowid) });
   });
   r.put('/api/admin/producao/insumos/:id', async (req, res, { params }) => {
     exigirAdmin(req);
     const i = buscar('insumos', params.id, 'Insumo');
-    db.prepare('UPDATE insumos SET nome = ?, tipo = ?, cor = ?, unidade = ?, estoque = ?, estoque_minimo = ?, custo_cents = ?, observacoes = ?, ativo = ? WHERE id = ?').run(...dadosInsumo(await readJson(req)), i.id);
+    db.prepare('UPDATE insumos SET nome = ?, tipo = ?, cor = ?, unidade = ?, estoque = ?, estoque_minimo = ?, custo_cents = ?, observacoes = ?, ativo = ?, na_venda = ? WHERE id = ?').run(...dadosInsumo(await readJson(req)), i.id);
     sendJson(res, 200, { ok: true });
   });
   // Compra: soma ao estoque e recalcula o custo médio (o que sobrou + o que chegou)

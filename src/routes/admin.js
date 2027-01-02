@@ -94,7 +94,7 @@ function produtoAdmin(p) {
 function pedidoAdmin(p) {
   return { ...p, itens: lerJson(p.itens), status_nome: STATUS_PEDIDO[p.status] || p.status,
     vendedor_nome: p.vendedor_id ? db.prepare('SELECT nome FROM usuarios WHERE id = ?').get(p.vendedor_id)?.nome || '' : '',
-    sacolas: lerJson(p.insumos_usados).map((i) => ({ ...i, nome: db.prepare('SELECT nome, cor FROM insumos WHERE id = ?').get(i.insumo_id) })).map((i) => `${i.quantidade}× ${i.nome ? `${i.nome.nome}${i.nome.cor ? ` ${i.nome.cor}` : ''}` : 'insumo apagado'}`),
+    kit: lerJson(p.insumos_usados), // kit da venda [{insumo_id, quantidade}] (nomes vêm de /api/vendas/kit)
     historico: db.prepare('SELECT * FROM historico WHERE pedido_id = ? ORDER BY id').all(p.id) };
 }
 const buscarPedido = (id) => {

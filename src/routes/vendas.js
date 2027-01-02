@@ -9,20 +9,50 @@ export const FORMAS_PDV = { dinheiro: 'Dinheiro', pix: 'Pix', credito: 'Cartão 
 
 const revendaComItens = (r) => ({ ...r, itens: lerJson(r.itens), status_nome: STATUS_REVENDA[r.status] || r.status });
 
-const TIPOS_SACOLA = ['saco', 'embalagem'];
+// ---------- Kit da venda (sacola, cartão de visita, cartão de agradecimento…) ----------
+// Insumos marcados "na venda" nos Insumos: 1 = aparece para escolher, 2 = vai em toda venda (já vem marcado).
 
-// Venda do PDV cancelada no painel: a encomenda de revenda que ela gerou vira "Recusada" e as sacolas voltam ao estoque
+/** Custo (centavos) do kit pelo custo atual dos insumos (filamento por kg; o resto por unidade/metro). */
+function custoDoKit(kit) {
+  let total = 0;
+  for (const k of kit) {
+    const i = db.prepare('SELECT custo_cents, unidade FROM insumos WHERE id = ?').get(k.insumo_id);
+    if (i?.custo_cents != null) total += i.custo_cents * k.quantidade / (i.unidade === 'g' ? 1000 : 1);
+  }
+  return Math.round(total);
+}
+
+/** Kit enviado pela tela: [{insumo_id, quantidade}] validado (insumos ativos e marcados para a venda). */
+function kitDaVenda(lista) {
+  const kit = (Array.isArray(lista) ? lista : []).map((k) => ({ insumo_id: Number(k?.insumo_id), quantidade: Math.floor(Number(k?.quantidade ?? 1)) }))
+    .filter((k) => k.insumo_id && k.quantidade > 0);
+  exigir(kit.length <= 20, 'Itens demais no kit da venda.');
+  exigir(new Set(kit.map((k) => k.insumo_id)).size === kit.length, 'O mesmo item aparece duas vezes no kit da venda.');
+  for (const k of kit) {
+    exigir(k.quantidade <= 100, 'Quantidade inválida no kit da venda.');
+    const i = db.prepare('SELECT ativo, na_venda FROM insumos WHERE id = ?').get(k.insumo_id);
+    exigir(i && i.ativo === 1 && i.na_venda > 0, 'Um item do kit da venda não está mais disponível. Atualize a página.');
+  }
+  return kit;
+}
+
+/** Troca o kit do pedido acertando o estoque (devolve o antigo, tira o novo) e guarda o custo. Chamar dentro de transação. */
+function gravarKit(pedido, kit) {
+  for (const k of lerJson(pedido.insumos_usados)) db.prepare('UPDATE insumos SET estoque = estoque + ? WHERE id = ?').run(k.quantidade, k.insumo_id);
+  for (const k of kit) db.prepare('UPDATE insumos SET estoque = estoque - ? WHERE id = ?').run(k.quantidade, k.insumo_id);
+  db.prepare('UPDATE pedidos SET insumos_usados = ?, custo_insumos_cents = ? WHERE id = ?').run(JSON.stringify(kit), custoDoKit(kit), pedido.id);
+}
+
+// Pedido cancelado (PDV ou loja): o kit volta ao estoque; venda do PDV cancelada deixa a encomenda de revenda "Recusada"
 eventos.on('pedido:status', ({ pedido }) => {
-  if (pedido.origem !== 'pdv' || pedido.status !== 'cancelado') return;
-  db.prepare("UPDATE revenda_pedidos SET status = 'recusada', resposta = 'Venda do PDV cancelada', atualizado_em = datetime('now','localtime') WHERE pedido_codigo = ?").run(pedido.codigo);
-  const usados = lerJson(pedido.insumos_usados);
-  if (!usados.length) return;
+  if (pedido.status !== 'cancelado') return;
+  if (pedido.origem === 'pdv') {
+    db.prepare("UPDATE revenda_pedidos SET status = 'recusada', resposta = 'Venda do PDV cancelada', atualizado_em = datetime('now','localtime') WHERE pedido_codigo = ?").run(pedido.codigo);
+  }
+  if (!lerJson(pedido.insumos_usados).length) return;
   db.exec('BEGIN IMMEDIATE');
-  try {
-    for (const i of usados) db.prepare('UPDATE insumos SET estoque = estoque + ? WHERE id = ?').run(i.quantidade, i.insumo_id);
-    db.prepare("UPDATE pedidos SET insumos_usados = '[]' WHERE id = ?").run(pedido.id); // não devolve duas vezes
-    db.exec('COMMIT');
-  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  try { gravarKit(pedido, []); db.exec('COMMIT'); } // zera o kit: não devolve duas vezes
+  catch (e) { db.exec('ROLLBACK'); throw e; }
 });
 
 /**
@@ -51,20 +81,6 @@ function valoresDaVenda(u, b) {
   exigir(manual >= 0 && manual <= subtotal - descontoCupom, 'Desconto inválido.');
   const desconto = descontoCupom + manual;
   return { itens, lojaCents, revendedora, subtotal, cupom, descontoCupom, desconto, total: subtotal - desconto };
-}
-
-/** Sacolas/embalagens usadas na venda do PDV: [{insumo_id, quantidade}] validadas. */
-function sacolasDaVenda(lista) {
-  const sacolas = (Array.isArray(lista) ? lista : []).map((s) => ({ insumo_id: Number(s?.insumo_id), quantidade: Math.floor(Number(s?.quantidade ?? 1)) }))
-    .filter((s) => s.insumo_id);
-  exigir(sacolas.length <= 5, 'Sacolas demais numa venda.');
-  exigir(new Set(sacolas.map((s) => s.insumo_id)).size === sacolas.length, 'A mesma sacola aparece duas vezes.');
-  for (const s of sacolas) {
-    exigir(s.quantidade >= 1 && s.quantidade <= 100, 'Quantidade de sacolas inválida.');
-    const i = db.prepare('SELECT tipo, ativo FROM insumos WHERE id = ?').get(s.insumo_id);
-    exigir(i && i.ativo === 1 && TIPOS_SACOLA.includes(i.tipo), 'Sacola não encontrada. Atualize a página.');
-  }
-  return sacolas;
 }
 
 export function rotasVendas(r) {
@@ -120,10 +136,22 @@ export function rotasVendas(r) {
     sendJson(res, 201, clienteParaVenda(db.prepare('SELECT id, nome, telefone, email FROM clientes WHERE id = ?').get(id), u));
   });
 
-  // Sacolas/embalagens cadastradas nos insumos (para escolher na venda)
-  r.get('/api/vendas/sacolas', (req, res) => {
+  // Itens que podem ir no kit da venda (os "toda venda" primeiro)
+  r.get('/api/vendas/kit', (req, res) => {
     exigirUsuario(req);
-    sendJson(res, 200, db.prepare(`SELECT id, nome, cor, estoque FROM insumos WHERE ativo = 1 AND tipo IN ('saco', 'embalagem') ORDER BY nome`).all());
+    sendJson(res, 200, db.prepare('SELECT id, nome, cor, tipo, unidade, estoque, custo_cents, na_venda FROM insumos WHERE ativo = 1 AND na_venda > 0 ORDER BY na_venda DESC, nome').all());
+  });
+
+  // Kit de um pedido já feito (ex.: pedido da loja online na hora de embalar)
+  r.put('/api/admin/pedidos/:id/kit', async (req, res, { params }) => {
+    exigirAdmin(req);
+    const pedido = db.prepare('SELECT * FROM pedidos WHERE id = ?').get(Number(params.id));
+    if (!pedido) throw new HttpError(404, 'Pedido não encontrado.');
+    exigir(pedido.status !== 'cancelado', 'Pedido cancelado: o kit não é registrado.');
+    const kit = kitDaVenda((await readJson(req)).kit);
+    db.exec('BEGIN IMMEDIATE');
+    try { gravarKit(pedido, kit); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
+    sendJson(res, 200, { ok: true, custo_insumos_cents: db.prepare('SELECT custo_insumos_cents c FROM pedidos WHERE id = ?').get(pedido.id).c });
   });
 
   // ---------- PDV ----------
@@ -140,7 +168,7 @@ export function rotasVendas(r) {
     exigir(FORMAS_PDV[b.forma_pagamento], 'Escolha a forma de pagamento.');
     const { itens, lojaCents, revendedora, subtotal, desconto, total, cupom } = valoresDaVenda(u, b);
     const itensPedido = itensDoPedido(itens);
-    const sacolas = sacolasDaVenda(b.sacolas);
+    const kit = kitDaVenda(b.kit);
     const cliente = b.cliente_id ? db.prepare('SELECT * FROM clientes WHERE id = ?').get(Number(b.cliente_id)) : null;
     exigir(!b.cliente_id || cliente, 'Cliente não encontrado. Busque de novo.');
     const codigo = gerarCodigo('PDV');
@@ -156,12 +184,12 @@ export function rotasVendas(r) {
         VALUES (?, 'entregue', 'pdv', ?, ?, ?, 'retirada', 'Venda no balcão (PDV)', 0, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`).run(
         codigo, cliente?.nome || limpar(b.cliente_nome, 120) || 'Venda no balcão', cliente?.email || '',
         cliente?.telefone || soDigitos(b.cliente_telefone).slice(0, 13),
-        subtotal, desconto, total, JSON.stringify(itensPedido), limpar(b.observacoes, 1000), b.forma_pagamento, u.id, JSON.stringify(sacolas),
+        subtotal, desconto, total, JSON.stringify(itensPedido), limpar(b.observacoes, 1000), b.forma_pagamento, u.id, '[]',
         cupom?.codigo || '', cupom ? 1 : 0, cliente?.id ?? null, cliente?.cpf || '',
       );
       if (cupom) db.prepare('UPDATE cupons SET usos = usos + 1 WHERE codigo = ?').run(cupom.codigo);
-      for (const s of sacolas) db.prepare('UPDATE insumos SET estoque = estoque - ? WHERE id = ?').run(s.quantidade, s.insumo_id);
       pedidoId = Number(info.lastInsertRowid);
+      gravarKit({ id: pedidoId, insumos_usados: '[]' }, kit);
       registrarHistorico(pedidoId, 'entregue', `Venda no PDV por ${u.nome} (${FORMAS_PDV[b.forma_pagamento]})${revendedora ? ' — preço de revenda' : ''}`);
       if (revendedora) {
         const itensRevenda = itensPedido.map((i, n) => ({ produto_id: i.produto_id, nome: i.nome, cor: i.cor, variacao: i.variacao, personalizacao: i.personalizacao,

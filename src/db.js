@@ -366,7 +366,9 @@ adicionarColuna('producao_cartoes', 'concluido_em', 'TEXT');            // quand
 adicionarColuna('producao_cartoes', 'custo_cents', 'INTEGER');          // custo do material ao concluir
 adicionarColuna('producao_cartoes', 'imprimindo_desde', 'TEXT');        // quando entrou em Imprimindo (tempo que falta)
 adicionarColuna('pedidos', 'insumos_usados', "TEXT DEFAULT '[]'");
-adicionarColuna('insumo_compras', 'fornecedor_id', 'INTEGER');       // sacolas do PDV [{insumo_id, quantidade}] (voltam se cancelar)
+adicionarColuna('insumo_compras', 'fornecedor_id', 'INTEGER');
+adicionarColuna('insumos', 'na_venda', 'INTEGER DEFAULT 0');             // 0 não aparece · 1 escolher na venda · 2 vai em toda venda
+adicionarColuna('pedidos', 'custo_insumos_cents', 'INTEGER DEFAULT 0');  // custo do kit da venda (sacola, cartões…)       // sacolas do PDV [{insumo_id, quantidade}] (voltam se cancelar)
 if (!ehMysql) db.exec('CREATE INDEX IF NOT EXISTS idx_pedidos_cliente ON pedidos(cliente_id); CREATE INDEX IF NOT EXISTS idx_pedidos_email ON pedidos(cliente_email);');
 
 // E-mail do cliente virou opcional (cadastro no PDV só com nome e WhatsApp). O SQLite não altera NOT NULL:
@@ -412,6 +414,8 @@ if (ehMysql) {
   adicionarColunaMysql('producao_cartoes', 'imprimindo_desde', 'DATETIME NULL');
   adicionarColunaMysql('pedidos', 'insumos_usados', 'TEXT');
   adicionarColunaMysql('insumo_compras', 'fornecedor_id', 'INT NULL');
+  adicionarColunaMysql('insumos', 'na_venda', 'TINYINT DEFAULT 0');
+  adicionarColunaMysql('pedidos', 'custo_insumos_cents', 'INT DEFAULT 0');
   const emailCliente = db.prepare("SELECT IS_NULLABLE n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'clientes' AND COLUMN_NAME = 'email'").get();
   if (emailCliente?.n === 'NO') db.exec('ALTER TABLE clientes MODIFY email VARCHAR(190) NULL');
 }
@@ -487,6 +491,12 @@ for (const { fornecedor } of db.prepare("SELECT DISTINCT fornecedor FROM insumo_
   let f = db.prepare('SELECT id FROM fornecedores WHERE LOWER(nome) = LOWER(?)').get(fornecedor);
   if (!f) f = { id: Number(db.prepare('INSERT INTO fornecedores (nome) VALUES (?)').run(fornecedor).lastInsertRowid) };
   db.prepare('UPDATE insumo_compras SET fornecedor_id = ? WHERE fornecedor = ? AND fornecedor_id IS NULL').run(f.id, fornecedor);
+}
+
+// Kit da venda: sacolas e embalagens que já existiam continuam aparecendo na venda (uma vez só)
+if (!lerAjuste('migracao_na_venda')) {
+  db.prepare("UPDATE insumos SET na_venda = 1 WHERE tipo IN ('saco', 'embalagem') AND na_venda = 0").run();
+  salvarAjuste('migracao_na_venda', true);
 }
 
 export const STATUS_REVENDA = {

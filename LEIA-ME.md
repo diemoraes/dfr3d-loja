@@ -44,6 +44,8 @@ Loja virtual em Node.js com vitrine, carrinho, Mercado Pago (Pix com desconto, c
     O estoque sobe e o custo vira o **custo médio** (o que sobrou + o que chegou). As últimas compras aparecem na ficha do insumo.
   - Autocompletar em nome, cor, marca e fornecedor.
   - **Custo:** filamento em R$ **por kg**; os outros insumos por unidade ou por metro.
+  - **📦 Na venda:** "Não aparece", "Escolher na venda" ou "Vai em toda venda" (ex.: cartão de visita e de agradecimento).
+    A aba Insumos mostra quanto custa o **kit de cada venda**, para compor o preço. O relatório mostra o custo do kit das vendas do período.
     Com o custo preenchido, a peça mostra o custo do material por peça e no total (gramas × R$/kg + outros insumos).
 - **🏭 Fornecedores:** nome, contato, WhatsApp, e-mail, site, CNPJ e observações, com total comprado, número de compras e última compra.
   - Na compra do insumo, o fornecedor tem autocompletar. Um nome novo digitado ali entra no cadastro sozinho.
@@ -79,7 +81,9 @@ Loja virtual em Node.js com vitrine, carrinho, Mercado Pago (Pix com desconto, c
   - **Celular / app no iPhone:** o PDV foi feito para o celular (abas embaixo, produtos em 2 colunas, campos sem zoom).
     Para instalar: abra **/vendas** no Safari, toque em **Compartilhar** ⬆️ e em **Adicionar à Tela de Início**. Ele abre em tela cheia, com o ícone da DFR.
     O app instalado tem login próprio (entre uma vez nele).
-  - **Sacola usada:** escolha qual sacola ou embalagem (insumos do tipo "Saco / sacola" ou "Embalagem") e a quantidade. Sai do estoque de insumos e volta se a venda for cancelada.
+  - **📦 Itens da venda (kit):** sacola, cartão de visita, cartão de agradecimento, caixa… com botões de um toque e − / +. Os de "toda venda" já vêm marcados.
+    Sai do estoque de insumos, a venda guarda o custo do kit e, se for cancelada, tudo volta.
+    Nos pedidos da loja online, o mesmo kit fica no pedido do painel ("Salvar kit" ao embalar).
   - **Venda feita por um acesso de revenda:** vale o **preço de revenda** (é o que a loja recebe), e a venda entra no histórico de quem vendeu como encomenda **Entregue**.
     No PDV aparecem só os produtos com preço de revenda. Se a venda for cancelada, essa encomenda vira "Recusada".
 - **Encomendas de revenda (/vendas → Minhas encomendas):** quem revende escolhe os produtos pelo **preço de revenda** e envia.

@@ -155,7 +155,6 @@
         <dt>WhatsApp</dt><dd>${esc(p.cliente_telefone)} ${zap ? `· <a href="${zap}" target="_blank" rel="noopener">abrir conversa</a>` : ''}</dd>
         <dt>Pagamento</dt><dd>${p.origem === 'pdv' ? esc(FORMAS_PDV[p.forma_pagamento] || p.forma_pagamento) + ' (no balcão)' : p.forma_pagamento === 'pix' ? 'Pix (com desconto)' : p.forma_pagamento === 'cartao' ? 'Cartão/boleto' : 'Combinar (sem Mercado Pago)'}${p.cupom ? ` · cupom <b>${esc(p.cupom)}</b>` : ''}</dd>
         ${p.vendedor_nome ? `<dt>Vendido por</dt><dd>${esc(p.vendedor_nome)} (PDV)</dd>` : ''}
-        ${p.sacolas?.length ? `<dt>Sacola</dt><dd>${p.sacolas.map(esc).join(', ')}</dd>` : ''}
         <dt>Entrega</dt><dd><strong>${esc(p.entrega_servico)}</strong><br>${end}</dd>
         ${p.observacoes ? `<dt>Observações</dt><dd style="white-space:pre-line">${esc(p.observacoes)}</dd>` : ''}
         ${p.mp_payment_id ? `<dt>Mercado Pago</dt><dd>Pagamento ${esc(p.mp_payment_id)} · ${esc(p.pagamento_status)} (${esc(p.pagamento_metodo)})</dd>` : ''}
@@ -167,6 +166,13 @@
           <div class="linha"><span>Frete</span><span>${brl(p.frete_cents)}</span></div>
           <div class="linha total"><span>Total</span><span>${brl(p.total_cents)}</span></div></div>
       </div>
+      ${p.status !== 'cancelado' ? `<div class="caixa" style="padding:1rem;margin-top:1rem">
+        <strong>📦 Kit da venda</strong> <span class="suave" style="font-size:.85rem">(sacola, cartão de visita, agradecimento… sai do estoque de insumos)</span>
+        ${!p.kit.length && p.origem !== 'pdv' ? '<div class="ajuda">Ainda não registrado: já vêm marcados os itens de toda venda. Confira e salve ao embalar.</div>' : ''}
+        <div id="kit-pedido" style="margin-top:.6rem"><p class="carregando">Carregando…</p></div>
+        <div class="acoes-gaveta" style="margin-top:.6rem"><button type="button" class="btn pequeno contorno" id="salvar-kit"><span>Salvar kit</span></button>
+          <span class="suave" style="font-size:.85rem">${p.custo_insumos_cents ? `Registrado: ${brl(p.custo_insumos_cents)}` : ''}</span></div>
+      </div>` : ''}
       <form id="form-pedido" style="margin-top:1.2rem">
         <div class="linha-campos">
           <div class="campo"><label for="status">Status</label><select id="status">${Object.entries(statusNomes).map(([k, v]) => `<option value="${k}" ${k === p.status ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
@@ -200,6 +206,13 @@
       <h3 style="margin-top:1.5rem">Histórico</h3>
       <ul class="linha-tempo">${p.historico.map((h) => `<li><strong>${esc(statusNomes[h.status] || h.status)}</strong> <span class="suave" style="font-size:.85rem">· ${data(h.criado_em)}${h.nota ? ' · ' + esc(h.nota) : ''}</span></li>`).join('')}</ul>`);
 
+    if (p.status !== 'cancelado') api('/api/vendas/kit').then((itens) => {
+      const kit = KitVenda.montar($('#kit-pedido'), itens, p.kit.length || p.origem === 'pdv' ? p.kit : null, { esc, brl });
+      $('#salvar-kit').onclick = async () => {
+        try { await api(`/api/admin/pedidos/${p.id}/kit`, { method: 'PUT', body: { kit: kit.valor() } }); toast('Kit da venda salvo.'); abrirPedido(p.id, statusNomes); }
+        catch (err) { toast(err.message); }
+      };
+    }).catch((e) => toast(e.message));
     $('#form-pedido').onsubmit = async (e) => {
       e.preventDefault();
       try {
