@@ -42,9 +42,9 @@
         <button data-aba="pdv">🧾 PDV</button>
         ${vendedora ? '<button data-aba="revenda">📦 Encomendas</button>' : ''}
         <button data-aba="entregar">✅ A entregar <span class="badge" id="b-entregar" hidden></span></button>
-        ${vendedora ? '<button data-aba="producao">🗂️ Produção</button>' : ''}
-        ${vendedora ? '<button data-aba="produtos">🏷️ Produtos</button>' : ''}
-        ${vendedora ? '<button data-aba="perfil">👤 Meu perfil</button>' : ''}
+        <button data-aba="producao">🗂️ Produção</button>
+        <button data-aba="produtos">🏷️ Produtos</button>
+        ${vendedora ? '<button data-aba="perfil">👤 Meu perfil</button>' : '<button data-aba="vendedoras">👤 Vendedoras</button>'}
         <button data-aba="senha">🔑 Senha</button>
         <div class="rodape-menu"><span class="suave" style="font-size:.85rem;padding:.4rem .9rem">Olá, ${esc(me.nome)}</span>${vendedora ? '' : '<a href="/admin">Painel ↗</a>'}<a href="#" id="sair">Sair</a></div>
       </aside>
@@ -55,7 +55,7 @@
     dicaInstalar();
     const pedida = location.hash.slice(1);
     contarAEntregar();
-    irPara(['pdv', 'senha', 'entregar'].includes(pedida) || (['revenda', 'perfil', 'produtos', 'producao'].includes(pedida) && vendedora) ? pedida : (vendedora ? 'revenda' : 'pdv'));
+    irPara(['pdv', 'senha', 'entregar', 'produtos', 'producao'].includes(pedida) || (['revenda', 'perfil'].includes(pedida) && vendedora) || (pedida === 'vendedoras' && !vendedora) ? pedida : (vendedora ? 'revenda' : 'pdv'));
   }
 
   // iPhone no Safari (ainda não instalado): ensina a "baixar como app"
@@ -95,7 +95,7 @@
   function irPara(nova) {
     aba = nova; history.replaceState(null, '', '#' + nova);
     document.querySelectorAll('aside [data-aba]').forEach((b) => b.classList.toggle('ativo', b.dataset.aba === nova));
-    ({ pdv, revenda, perfil, produtos, producao, senha, entregar }[nova])().catch((e) => toast(e.message));
+    ({ pdv, revenda, perfil, vendedoras, produtos, producao, senha, entregar }[nova])().catch((e) => toast(e.message));
   }
 
   // ---------- Catálogo e escolha de opções (compartilhado entre PDV e revenda) ----------
@@ -730,7 +730,7 @@
   // ---------- Minha senha ----------
   // ---------- Produção (quadro, insumos, impressoras: public/js/producao.js) ----------
   const producao = () => Producao.abrir({ api, esc, brl, data: (s) => (s ? new Date(s.replace(' ', 'T')).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : ''),
-    toast, abrirGaveta, fecharGaveta, conteudo: $('#conteudo'), produtosUrl: '/api/admin/produtos', semImportar: true });
+    toast, abrirGaveta, fecharGaveta, conteudo: $('#conteudo'), produtosUrl: '/api/admin/produtos', semImportar: me.papel !== 'socio' });
 
   // ---------- Produtos: a vendedora cadastra e edita (sem excluir) ----------
   const reduzirFoto = (arquivo) => new Promise((ok, falha) => {
@@ -771,9 +771,23 @@
 
   // Mesma ficha do painel dos sócios (tamanhos, cores, promoção, fotos…), sem excluir nem os botões do ML/TikTok
   const formProduto = (p) => ProdutoForm.abrir(p, { api, esc, brl, toast, abrirGaveta, fecharGaveta, reduzirFoto, reaisTexto: (c) => (c === null || c === undefined ? '' : reaisInput(c)),
-    categorias: () => categoriasLoja, aoMudar: produtos, canais: false, podeExcluir: false });
+    categorias: () => categoriasLoja, aoMudar: produtos, canais: me.papel === 'socio', podeExcluir: me.papel === 'socio' });
 
   // ---------- Perfil da vendedora: o que vendeu e o que recebeu ----------
+  // Sócios: o perfil de cada vendedora (o que vendeu, o que recebeu e o repasse ajustável)
+  let vendedoraSel = '';
+  async function vendedoras() {
+    const c = $('#conteudo');
+    const lista = await api('/api/admin/vendedoras');
+    if (!lista.length) { c.innerHTML = '<div class="cabecalho"><h1>Vendedoras</h1></div><div class="caixa vazio"><p class="suave">Nenhum acesso de revenda cadastrado (painel → Configurações).</p></div>'; return; }
+    if (!lista.some((v) => String(v.id) === String(vendedoraSel))) vendedoraSel = lista[0].id;
+    c.innerHTML = `<div class="cabecalho"><h1>Vendedoras</h1>
+      <select id="sel-vendedora" style="width:auto">${lista.map((v) => `<option value="${v.id}" ${String(v.id) === String(vendedoraSel) ? 'selected' : ''}>${esc(v.nome)}${v.ativo ? '' : ' (inativa)'}</option>`).join('')}</select></div>
+      <div id="perfil-corpo"></div>`;
+    $('#sel-vendedora').onchange = (e) => { vendedoraSel = e.target.value; vendedoras(); };
+    await PerfilVendedora.montar($('#perfil-corpo'), { esc, brl, api, toast, usuarioId: vendedoraSel, editavel: true });
+  }
+
   async function perfil() {
     const c = $('#conteudo');
     c.innerHTML = `<div class="cabecalho"><h1>Meu perfil</h1></div><p class="ajuda" style="margin-top:-.8rem">${esc(me.nome)} · relatório das suas vendas e extrato do que você recebeu.</p><div id="perfil-corpo"><p class="carregando">Carregando…</p></div>`;
