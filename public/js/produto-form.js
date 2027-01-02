@@ -54,7 +54,8 @@ window.ProdutoForm = (() => {
           <div class="ajuda">Com opções de preço diferente, vale para a opção mais barata e as outras seguem a mesma proporção.</div></div>
         <div class="campo"><label for="p-maker">Link do MakerWorld <span class="suave">(modelo para imprimir — uso interno, vai para o cartão da produção)</span></label>
           <div class="copiar"><input id="p-maker" type="url" inputmode="url" autocapitalize="none" value="${esc(p.makerworld_url || '')}" placeholder="https://makerworld.com/pt/models/…">
-          <a class="btn pequeno contorno" id="abrir-maker" target="_blank" rel="noopener" ${p.makerworld_url ? `href="${esc(p.makerworld_url)}"` : 'hidden'}><span>Abrir ↗</span></a>${novo ? '' : '<button type="button" class="btn pequeno contorno" id="foto-do-link"><span>📷 Foto do link</span></button>'}</div></div>
+          <a class="btn pequeno contorno" id="abrir-maker" target="_blank" rel="noopener" ${p.makerworld_url ? `href="${esc(p.makerworld_url)}"` : 'hidden'}><span>Abrir ↗</span></a><button type="button" class="btn pequeno" id="carregar-link"><span>⬇ Carregar informações</span></button></div>
+          <div class="ajuda" id="link-info">Cole o link e clique em <b>Carregar informações</b>: o sistema puxa o que o site publicar (nome, descrição, foto, autor, palavras-chave) e preenche só o que estiver em branco.</div></div>
         <div class="campo"><label>Características <span class="suave">(ficha técnica que aparece na página do produto e na lupa do PDV)</span></label>
           <div id="caracs">${(p.caracteristicas || []).map((c) => linhaCarac(c)).join('')}</div>
           <button type="button" class="link-btn" id="add-carac">+ adicionar característica (ex.: Material — PLA)</button></div>
@@ -186,14 +187,41 @@ window.ProdutoForm = (() => {
     new MutationObserver(() => desenharGrade()).observe($('#variacoes'), { childList: true });
     desenharGrade();
     $('#p-maker').addEventListener('input', (e) => { const a = $('#abrir-maker'), v = e.target.value.trim(); a.hidden = !/^https?:\/\//i.test(v); if (!a.hidden) a.href = v; });
-    $('#foto-do-link')?.addEventListener('click', async (e) => {
-      const b = e.currentTarget; b.disabled = true;
+    // Carregar informações do link: preenche só o que está em branco
+    $('#carregar-link').onclick = async (e) => {
+      const b = e.currentTarget, url = $('#p-maker').value.trim();
+      if (!/^https?:\/\//i.test(url)) return toast('Cole primeiro o link (começa com https://).');
+      const rotulo = b.innerHTML; b.disabled = true; b.innerHTML = '<span>Carregando…</span>';
       try {
-        if ($('#p-maker').value.trim() !== (p.makerworld_url || '')) throw new Error('Salve o produto com o novo link antes de buscar a foto.');
-        const atual = await api(`/api/admin/produtos/${p.id}/foto-do-link`, { method: 'POST', body: {} });
-        toast('Foto trazida do link.'); editarProduto(atual); produtos();
-      } catch (err) { toast(err.message); b.disabled = false; }
-    });
+        const r = await api('/api/admin/link-info', { method: 'POST', body: { url } });
+        const feito = [];
+        if (r.titulo && !$('#p-nome').value.trim()) { $('#p-nome').value = r.titulo; feito.push('nome'); }
+        if (r.descricao && !$('#p-desc').value.trim()) { $('#p-desc').value = r.descricao; feito.push('descrição'); }
+        const jaTem = (n) => [...document.querySelectorAll('#caracs [name=cn], #caracs [name=cs]')].some((x) => x.value === n);
+        const addCarac = (nome, valor) => { $('#caracs').insertAdjacentHTML('beforeend', linhaCarac({ nome, valor })); };
+        if (r.autor && !jaTem('Autor do modelo')) { addCarac('Autor do modelo', r.autor); feito.push('autor'); }
+        if (r.palavras?.length && !jaTem('Palavras-chave')) { addCarac('Palavras-chave', r.palavras.join(', ')); feito.push(`${r.palavras.length} palavra(s)-chave`); }
+        if (r.imagem && (novo ? !pendentes.length : !p.arquivos_imagens.length)) {
+          const blob = await (await fetch(r.imagem)).blob();
+          const arquivo = new File([blob], 'capa-do-link.' + (blob.type.split('/')[1] || 'jpg'), { type: blob.type });
+          if (novo) {
+            pendentes.push(arquivo);
+            $('#fotos-novas').insertAdjacentHTML('beforeend', `<div class="f"><img src="${URL.createObjectURL(arquivo)}" alt=""><span class="capa">CAPA</span></div>`);
+          } else {
+            const atual = await api(`/api/admin/produtos/${p.id}/imagens`, { method: 'POST', body: { dados: await reduzirFoto(arquivo) } });
+            toast('Foto trazida do link.'); editarProduto(atual); produtos();
+            return;
+          }
+          feito.push('foto');
+        }
+        const el = $('#link-info');
+        if (el) el.innerHTML = feito.length ? `✔ Carreguei: <b>${feito.join(', ')}</b> (de ${esc(r.site)}). Confira e ajuste antes de salvar.${r.aviso ? ` <span class="vermelho">${esc(r.aviso)}</span>` : ''}` : `Nada novo para preencher (os campos já estavam preenchidos).${r.aviso ? ` <span class="vermelho">${esc(r.aviso)}</span>` : ''}`;
+        toast(feito.length ? `Carreguei: ${feito.join(', ')}.` : 'Nada novo para preencher.');
+      } catch (err) {
+        const el = $('#link-info'); if (el) el.innerHTML = `<span class="vermelho">${esc(err.message)}</span>`;
+        toast(err.message);
+      } finally { b.disabled = false; b.innerHTML = rotulo; }
+    };
     const catCampo = CategoriaCampo.montar($('#p-cat'), categorias());
     $('#add-var').onclick = () => { $('#variacoes').insertAdjacentHTML('beforeend', linhaVariacao('', '')); $('#variacoes .var:last-child input').focus(); };
     $('#add-pers').onclick = () => { $('#pers-campos').insertAdjacentHTML('beforeend', linhaPers({ rotulo: '', max: 20, obrigatorio: true })); $('#pers-campos .pers:last-child input').focus(); };
