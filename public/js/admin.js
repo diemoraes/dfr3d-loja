@@ -155,6 +155,7 @@
         <dt>WhatsApp</dt><dd>${esc(p.cliente_telefone)} ${zap ? `· <a href="${zap}" target="_blank" rel="noopener">abrir conversa</a>` : ''}</dd>
         <dt>Pagamento</dt><dd>${p.origem === 'pdv' ? esc(FORMAS_PDV[p.forma_pagamento] || p.forma_pagamento) + ' (no balcão)' : p.forma_pagamento === 'pix' ? 'Pix (com desconto)' : p.forma_pagamento === 'cartao' ? 'Cartão/boleto' : 'Combinar (sem Mercado Pago)'}${p.cupom ? ` · cupom <b>${esc(p.cupom)}</b>` : ''}</dd>
         ${p.vendedor_nome ? `<dt>Vendido por</dt><dd>${esc(p.vendedor_nome)} (PDV)</dd>` : ''}
+        ${p.sacolas?.length ? `<dt>Sacola</dt><dd>${p.sacolas.map(esc).join(', ')}</dd>` : ''}
         <dt>Entrega</dt><dd><strong>${esc(p.entrega_servico)}</strong><br>${end}</dd>
         ${p.observacoes ? `<dt>Observações</dt><dd style="white-space:pre-line">${esc(p.observacoes)}</dd>` : ''}
         ${p.mp_payment_id ? `<dt>Mercado Pago</dt><dd>Pagamento ${esc(p.mp_payment_id)} · ${esc(p.pagamento_status)} (${esc(p.pagamento_metodo)})</dd>` : ''}

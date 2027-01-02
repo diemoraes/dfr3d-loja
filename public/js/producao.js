@@ -12,11 +12,11 @@ window.Producao = (() => {
     dados = await ctx.api('/api/admin/producao');
     const { esc } = ctx;
     ctx.conteudo.innerHTML = `<div class="cabecalho"><h1>Produção</h1>
-        <nav class="abas-prod">${[['quadro', '🗂️ Quadro'], ['insumos', '🧵 Insumos'], ['impressoras', '🖨️ Impressoras'], ['relatorio', '📊 Vendas × produção']]
+        <nav class="abas-prod">${[['quadro', '🗂️ Quadro'], ['insumos', '🧵 Insumos'], ['impressoras', '🖨️ Impressoras'], ['fornecedores', '🏭 Fornecedores'], ['relatorio', '📊 Vendas × produção']]
           .map(([k, v]) => `<button type="button" class="btn pequeno ${k === sub ? '' : 'contorno'}" data-sub="${k}"><span>${v}</span></button>`).join('')}</nav></div>
       <div id="sub-prod"></div>`;
     ctx.conteudo.querySelector('.abas-prod').onclick = (e) => { const b = e.target.closest('[data-sub]'); if (b) { sub = b.dataset.sub; abrir(ctx); } };
-    ({ quadro, insumos, impressoras, relatorio }[sub])(ctx.conteudo.querySelector('#sub-prod'), esc);
+    ({ quadro, insumos, impressoras, fornecedores, relatorio }[sub])(ctx.conteudo.querySelector('#sub-prod'), esc);
   }
   const recarregar = () => abrir(ctx).catch((e) => ctx.toast(e.message));
   const nomeImpressora = (id) => dados.impressoras.find((i) => i.id === id)?.nome || '';
@@ -123,10 +123,14 @@ window.Producao = (() => {
     };
   }
 
-  function linhaInsumo(i = {}, esc) {
-    return `<div class="linha-campos insumo-cartao" style="--cols:3;align-items:end">
-      <div class="campo" style="margin:0"><select name="ins">${dados.insumos.filter((x) => x.ativo || x.id === i.insumo_id).map((x) => `<option value="${x.id}" ${x.id === i.insumo_id ? 'selected' : ''}>${esc(nomeInsumo(x))} (${esc(x.unidade)})</option>`).join('')}</select></div>
-      <div class="campo" style="margin:0"><input name="qtd" type="number" min="1" value="${i.quantidade || ''}" placeholder="Quantidade total"></div>
+  /** Outro insumo da peça (argola, NFC…). Quantidade POR PEÇA; linhas antigas sem `por_peca` continuam sendo o total do cartão. */
+  function linhaInsumo(i = {}, esc, tipo = '') {
+    const opcoes = dados.insumos.filter((x) => (x.ativo || x.id === i.insumo_id) && x.tipo !== 'filamento');
+    const escolhido = i.insumo_id || opcoes.find((x) => x.tipo === tipo)?.id;
+    const total = i.insumo_id && !i.por_peca;
+    return `<div class="linha-campos insumo-cartao" style="--cols:3;align-items:end" ${total ? 'data-total="1"' : ''}>
+      <div class="campo" style="margin:0"><select name="ins">${opcoes.map((x) => `<option value="${x.id}" ${x.id === escolhido ? 'selected' : ''}>${esc(dados.tipos[x.tipo] || x.tipo)}: ${esc(nomeInsumo(x))}</option>`).join('')}</select></div>
+      <div class="campo" style="margin:0"><input name="qtd" type="number" min="1" value="${i.quantidade || 1}" aria-label="Quantidade"><span class="suave" style="font-size:.78rem">${total ? 'no total do cartão' : 'por peça'}</span></div>
       <div><button type="button" class="link-btn" data-rm-ins>remover</button></div></div>`;
   }
 
@@ -219,9 +223,13 @@ window.Producao = (() => {
           <button type="button" class="btn pequeno contorno" id="pd-registrar" style="margin-top:.6rem"><span>Registrar perda</span></button>
           <div id="perdas-lista" style="margin-top:.6rem"></div>
         </div>`}
-        <label>Outros insumos <span class="suave">(argolas, sacos… total para a quantidade; sai do estoque em Pronto)</span></label>
+        <label>Outros insumos <span class="suave">(argola do chaveiro, tag NFC… quantidade <b>por peça</b>; sai do estoque em Pronto)</span></label>
         <div id="insumos-cartao">${c.insumos.map((i) => linhaInsumo(i, esc)).join('')}</div>
-        ${dados.insumos.length ? '<button type="button" class="link-btn" id="add-ins">+ adicionar insumo</button>' : '<p class="ajuda">Cadastre os insumos na aba 🧵 Insumos para controlar o gasto.</p>'}
+        ${dados.insumos.some((x) => x.tipo !== 'filamento') ? `<div style="display:flex;gap:1rem;flex-wrap:wrap">
+            ${dados.insumos.some((x) => x.tipo === 'argola' && x.ativo) ? '<button type="button" class="link-btn" data-add-ins="argola">+ Argola</button>' : ''}
+            ${dados.insumos.some((x) => x.tipo === 'nfc' && x.ativo) ? '<button type="button" class="link-btn" data-add-ins="nfc">+ NFC</button>' : ''}
+            <button type="button" class="link-btn" data-add-ins="">+ Outro insumo</button></div>`
+          : '<p class="ajuda">Cadastre argolas, tags NFC e outros em 🧵 Insumos para registrar o gasto aqui.</p>'}
         ${c.insumos_baixados ? '<p class="ajuda">✔ Os insumos desta peça já foram descontados do estoque.</p>' : ''}
         <div class="acoes-gaveta"><button class="btn"><span>${novo ? 'Criar' : 'Salvar'}</span></button>
           ${novo ? '' : '<button type="button" class="link-btn" id="excluir-cartao" style="margin-left:auto">Excluir peça</button>'}</div>
@@ -244,7 +252,7 @@ window.Producao = (() => {
       }
       for (const l of document.querySelectorAll('.insumo-cartao')) {
         const v = custoDe(insumo(l.querySelector('[name=ins]').value), Number(l.querySelector('[name=qtd]').value) || 0);
-        if (v != null) custo += v / qtd;
+        if (v != null) custo += l.dataset.total ? v / qtd : v;
       }
       $('#resumo-fil').textContent = [g && `${g} g por peça`, g && qtd > 1 && `${g * qtd} g no total`, Number.isFinite(t) && t && qtd > 1 && `tempo total ${tempoTexto(t * qtd)}`,
         custo > 0 && `material ≈ ${ctx.brl(Math.round(custo))} por peça${qtd > 1 ? ` (${ctx.brl(Math.round(custo * qtd))} no total)` : ''}${semCusto ? ' — falta o custo de alguma cor' : ''}`].filter(Boolean).join(' · ');
@@ -284,6 +292,9 @@ window.Producao = (() => {
         por('#c-link', igual.link); por('#c-tempo', tempoTexto(igual.tempo_min)); por('#c-rep', reaisTexto(igual.repasse_cents)); por('#c-rev', reaisTexto(igual.revenda_cents));
         const semFilamento = linhasFil().every((l) => !l.querySelector('[name=fcor]').value && !l.querySelector('[name=fg]').value);
         const fil = igual.filamentos.length ? igual.filamentos : String(igual.cor || '').split(/\s+e\s+|,|\//).map((cor) => ({ cor: cor.trim() })).filter((f) => f.cor);
+        if (!document.querySelector('.insumo-cartao') && igual.insumos.length) {
+          $('#insumos-cartao').innerHTML = igual.insumos.map((i) => linhaInsumo(i.por_peca ? i : { ...i, por_peca: true, quantidade: Math.max(1, Math.round(i.quantidade / (igual.quantidade || 1))) }, esc)).join('');
+        }
         if (semFilamento && fil.length) {
           $('#filamentos-cartao').innerHTML = fil.map((f) => linhaFilamento(f, esc)).join('');
           $('#c-ams').checked = igual.ams || fil.length > 1; $('#add-fil').hidden = !$('#c-ams').checked;
@@ -316,7 +327,10 @@ window.Producao = (() => {
       };
     }
 
-    $('#add-ins')?.addEventListener('click', () => $('#insumos-cartao').insertAdjacentHTML('beforeend', linhaInsumo({}, esc)));
+    $('#form-cartao').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-add-ins]'); if (!b) return;
+      $('#insumos-cartao').insertAdjacentHTML('beforeend', linhaInsumo({}, esc, b.dataset.addIns)); resumir();
+    });
     $('#insumos-cartao').onclick = (e) => { const b = e.target.closest('[data-rm-ins]'); if (b) b.closest('.insumo-cartao').remove(); };
     $('#form-cartao').onsubmit = async (e) => {
       e.preventDefault();
@@ -327,7 +341,7 @@ window.Producao = (() => {
         categoria: $('#c-cat').value, link: $('#c-link').value.trim(), repasse: $('#c-rep').value, revenda: $('#c-rev').value,
         pedido_codigo: $('#c-ped').value, observacoes: $('#c-obs').value, tempo_min: tempo, ams: $('#c-ams').checked, cor: '',
         filamentos: linhasFil().map((l) => ({ cor: l.querySelector('[name=fcor]').value.trim(), gramas: l.querySelector('[name=fg]').value, insumo_id: l.querySelector('[name=fins]').value || null })),
-        insumos: [...document.querySelectorAll('.insumo-cartao')].map((l) => ({ insumo_id: l.querySelector('[name=ins]').value, quantidade: l.querySelector('[name=qtd]').value })) };
+        insumos: [...document.querySelectorAll('.insumo-cartao')].map((l) => ({ insumo_id: l.querySelector('[name=ins]').value, quantidade: l.querySelector('[name=qtd]').value, por_peca: !l.dataset.total })) };
       try {
         await ctx.api(novo ? '/api/admin/producao/cartoes' : '/api/admin/producao/cartoes/' + c.id, { method: novo ? 'POST' : 'PUT', body: corpo });
         ctx.toast(novo ? 'Peça criada.' : 'Peça salva.'); ctx.fecharGaveta(); recarregar();
@@ -389,7 +403,7 @@ window.Producao = (() => {
         <datalist id="ins-nomes">${opcoes(dados.insumos.map((x) => x.nome))}</datalist>
         <datalist id="ins-cores">${opcoes([...dados.insumos.map((x) => x.cor), ...sugestoes().cores])}</datalist>
         <datalist id="ins-obs">${opcoes(dados.insumos.map((x) => x.observacoes))}</datalist>
-        <datalist id="ins-forn">${opcoes(dados.fornecedores)}</datalist>
+        <datalist id="ins-forn">${opcoes(dados.fornecedores.filter((f) => f.ativo).map((f) => f.nome))}</datalist>
         <div class="campo"><label for="i-nome">Nome</label><input id="i-nome" value="${esc(i.nome)}" list="ins-nomes" placeholder="Ex.: PLA Voolt3D, Argola 25mm, Saco 10x15" required></div>
         <div class="linha-campos" style="--cols:3">
           <div class="campo"><label for="i-tipo">Tipo</label><select id="i-tipo">${Object.entries(dados.tipos).map(([k, v]) => `<option value="${k}" ${k === i.tipo ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
@@ -401,7 +415,7 @@ window.Producao = (() => {
           <div class="linha-campos" style="--cols:3;margin-top:.6rem">
             <div class="campo"><label for="cp-qtd">Quantidade comprada (<span id="cp-un">${unCompra(i.unidade)}</span>)</label><input id="cp-qtd" inputmode="decimal" placeholder="${i.unidade === 'g' ? 'Ex.: 3 (3 rolos de 1 kg)' : 'Ex.: 100'}"></div>
             <div class="campo"><label for="cp-valor">Valor pago no total (R$)</label><input id="cp-valor" inputmode="decimal" placeholder="Ex.: 359,70"></div>
-            <div class="campo"><label for="cp-forn">Fornecedor <span class="suave">(opcional)</span></label><input id="cp-forn" list="ins-forn"></div>
+            <div class="campo"><label for="cp-forn">Fornecedor <span class="suave">(opcional; nome novo entra no cadastro)</span></label><input id="cp-forn" list="ins-forn" placeholder="Comece a digitar…"></div>
           </div>
           <div class="ajuda" id="cp-resumo"></div>
           <div id="compras-lista"></div>
@@ -458,6 +472,64 @@ window.Producao = (() => {
     });
   }
 
+  // ---------- Fornecedores ----------
+  function fornecedores(el, esc) {
+    const { brl } = ctx;
+    el.innerHTML = `<div class="cabecalho" style="margin-bottom:1rem"><span class="suave">De quem compramos filamento, argolas, sacolas e os outros insumos.</span>
+        <button class="btn pequeno" id="novo-forn"><span>+ Novo fornecedor</span></button></div>
+      ${dados.fornecedores.length ? `<div class="tabela-wrap"><table><thead><tr><th>Fornecedor</th><th>Contato</th><th>Compras</th><th>Total comprado</th><th>Última compra</th></tr></thead><tbody>
+        ${dados.fornecedores.map((f) => `<tr data-forn="${f.id}" ${f.ativo ? '' : 'style="opacity:.5"'}>
+          <td><strong>${esc(f.nome)}</strong>${f.documento ? `<div class="suave" style="font-size:.8rem">${esc(f.documento)}</div>` : ''}</td>
+          <td>${esc([f.contato, f.telefone, f.email].filter(Boolean).join(' · '))}</td>
+          <td>${f.compras}</td><td><strong>${brl(f.total_cents)}</strong></td><td>${f.ultima_compra ? ctx.data(f.ultima_compra) : '<span class="suave">—</span>'}</td></tr>`).join('')}
+      </tbody></table></div>` : '<div class="caixa vazio"><p class="suave">Nenhum fornecedor cadastrado. Eles também entram aqui ao registrar uma compra com um nome novo.</p></div>'}`;
+    el.querySelector('#novo-forn').onclick = () => editarFornecedor({});
+    el.querySelectorAll('[data-forn]').forEach((tr) => tr.onclick = () => editarFornecedor(dados.fornecedores.find((f) => f.id === Number(tr.dataset.forn))));
+  }
+
+  function editarFornecedor(f) {
+    const { esc, brl } = ctx;
+    const novo = !f.id;
+    f = { nome: '', contato: '', telefone: '', email: '', site: '', documento: '', observacoes: '', ativo: 1, ...f };
+    const zap = String(f.telefone || '').replace(/\D/g, '');
+    ctx.abrirGaveta(`<span class="etiqueta">${novo ? 'Novo fornecedor' : 'Fornecedor'}</span><h2>${esc(f.nome || 'Novo fornecedor')}</h2>
+      <form id="form-forn">
+        <div class="linha-campos">
+          <div class="campo"><label for="f-nome">Nome</label><input id="f-nome" value="${esc(f.nome)}" placeholder="Ex.: Voolt3D, Loja X" required></div>
+          <div class="campo"><label for="f-doc">CNPJ / CPF <span class="suave">(opcional)</span></label><input id="f-doc" value="${esc(f.documento)}"></div>
+        </div>
+        <div class="linha-campos">
+          <div class="campo"><label for="f-contato">Contato</label><input id="f-contato" value="${esc(f.contato)}" placeholder="Nome de quem atende"></div>
+          <div class="campo"><label for="f-tel">WhatsApp / telefone</label><div class="copiar"><input id="f-tel" value="${esc(f.telefone)}" inputmode="tel">${zap ? `<a class="btn pequeno contorno" href="https://wa.me/${zap.length <= 11 ? '55' + zap : zap}" target="_blank" rel="noopener"><span>WhatsApp ↗</span></a>` : ''}</div></div>
+        </div>
+        <div class="linha-campos">
+          <div class="campo"><label for="f-email">E-mail</label><input id="f-email" type="email" value="${esc(f.email)}"></div>
+          <div class="campo"><label for="f-site">Site / loja</label><div class="copiar"><input id="f-site" value="${esc(f.site)}" placeholder="https://">${f.site ? `<a class="btn pequeno contorno" href="${esc(f.site)}" target="_blank" rel="noopener"><span>Abrir ↗</span></a>` : ''}</div></div>
+        </div>
+        <div class="campo"><label for="f-obs">Observações</label><textarea id="f-obs" style="min-height:60px" placeholder="Prazo de entrega, frete, desconto…">${esc(f.observacoes)}</textarea></div>
+        <label class="toggle"><input type="checkbox" id="f-ativo" ${f.ativo ? 'checked' : ''}> Ativo</label>
+        <div class="acoes-gaveta"><button class="btn"><span>${novo ? 'Criar' : 'Salvar'}</span></button>
+          ${novo ? '' : '<button type="button" class="link-btn" id="excluir-forn" style="margin-left:auto">Excluir</button>'}</div>
+      </form>
+      ${novo ? '' : `<h3 style="margin-top:1.5rem">Compras ${f.compras ? `<span class="suave" style="font-size:.9rem">· ${f.compras} · ${brl(f.total_cents)}</span>` : ''}</h3><div id="forn-compras"><p class="carregando">Carregando…</p></div>`}`);
+    const $ = (s) => document.querySelector(s);
+    if (!novo) ctx.api(`/api/admin/producao/fornecedores/${f.id}/compras`).then((lista) => {
+      $('#forn-compras').innerHTML = lista.length ? lista.map((c) => `<div style="font-size:.9rem;border-top:1px solid var(--linha);padding:.35rem 0">${ctx.data(c.criado_em)} · ${esc(c.nome)}${c.cor ? ` ${esc(c.cor)}` : ''} ·
+        ${c.unidade === 'g' ? `${(c.quantidade / 1000).toLocaleString('pt-BR')} kg` : `${c.quantidade} ${esc(c.unidade)}`} · <strong>${brl(c.valor_cents)}</strong></div>`).join('') : '<p class="suave">Nenhuma compra registrada.</p>';
+    }).catch((e) => ctx.toast(e.message));
+    $('#form-forn').onsubmit = async (e) => {
+      e.preventDefault();
+      const corpo = { nome: $('#f-nome').value, documento: $('#f-doc').value, contato: $('#f-contato').value, telefone: $('#f-tel').value,
+        email: $('#f-email').value.trim(), site: $('#f-site').value.trim(), observacoes: $('#f-obs').value, ativo: $('#f-ativo').checked };
+      try { await ctx.api(novo ? '/api/admin/producao/fornecedores' : '/api/admin/producao/fornecedores/' + f.id, { method: novo ? 'POST' : 'PUT', body: corpo }); ctx.fecharGaveta(); recarregar(); }
+      catch (err) { ctx.toast(err.message); }
+    };
+    $('#excluir-forn')?.addEventListener('click', async () => {
+      if (!confirm(`Excluir "${f.nome}"?`)) return;
+      try { await ctx.api('/api/admin/producao/fornecedores/' + f.id, { method: 'DELETE' }); ctx.fecharGaveta(); recarregar(); } catch (err) { ctx.toast(err.message); }
+    });
+  }
+
   // ---------- Relatório vendas × produção ----------
   let periodo = null;
   async function relatorio(el, esc) {
@@ -504,6 +576,9 @@ window.Producao = (() => {
         Object.entries(r.producao.por_impressora).map(([n, i]) => `<tr ${semClique}><td>🖨️ ${esc(n)}</td><td>${i.pecas}</td><td>${duracao(i.tempo_min)}</td><td>${kg(i.gramas)}</td><td class="${i.perdidas ? 'vermelho' : ''}">${i.perdidas}</td><td>${brl(i.perdas_cents)}</td></tr>`))}
       <h3>Perdas por motivo</h3>
       ${tabela(['Motivo', 'Peças', 'Custo'], Object.entries(r.perdas.por_motivo).sort((a, b) => b[1].pecas - a[1].pecas).map(([m, v]) => `<tr ${semClique}><td>${esc(m)}</td><td>${v.pecas}</td><td>${brl(v.custo_cents)}</td></tr>`))}
+      <h3>Compras por fornecedor</h3>
+      ${tabela(['Fornecedor', 'Compras', 'Valor'], Object.entries(r.compras.por_fornecedor).sort((a, b) => b[1].valor_cents - a[1].valor_cents)
+        .map(([n, f]) => `<tr ${semClique}><td>🏭 ${esc(n)}</td><td>${f.compras}</td><td>${brl(f.valor_cents)}</td></tr>`))}
       <h3>Compras de insumos</h3>
       ${tabela(['Data', 'Insumo', 'Quantidade', 'Valor', 'Fornecedor'], r.compras.itens.map((c) => `<tr ${semClique}><td>${ctx.data(c.criado_em)}</td><td>${esc(c.nome)}${c.cor ? ` · ${esc(c.cor)}` : ''}</td>
         <td>${c.unidade === 'g' ? kg(c.quantidade) : `${c.quantidade} ${esc(c.unidade)}`}</td><td>${brl(c.valor_cents)}</td><td>${esc(c.fornecedor)}</td></tr>`))}`;

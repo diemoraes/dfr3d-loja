@@ -172,7 +172,7 @@ export function rotasConta(r) {
     const c = exigirCliente(req);
     const encomendas = db.prepare('SELECT * FROM encomendas WHERE cliente_id = ? OR email = ? COLLATE NOCASE ORDER BY id DESC LIMIT 50').all(c.id, c.email)
       .map((e) => ({ codigo: e.codigo, status: e.status, status_nome: STATUS_ENCOMENDA[e.status], descricao: e.descricao, criado_em: e.criado_em,
-        valor_cents: ['orcada', 'aprovada'].includes(e.status) ? e.valor_cents : null, pedido_codigo: e.pedido_codigo }));
+        valor_cents: ['orcada', 'aprovada', 'entregue'].includes(e.status) ? e.valor_cents : null, pedido_codigo: e.pedido_codigo }));
     sendJson(res, 200, { pedidos: pedidosDoCliente(c).map(resumoPedido), encomendas });
   });
 

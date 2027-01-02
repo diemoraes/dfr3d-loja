@@ -83,6 +83,7 @@ export const TABELAS_MYSQL = [
     rastreio_status ${V(40)},
     rastreio_verificado ${V(20)},
     vendedor_id INT NULL, -- quem registrou a venda no PDV
+    insumos_usados TEXT, -- sacolas do PDV [{insumo_id, quantidade}]
     INDEX idx_pedidos_status (status),
     INDEX idx_pedidos_email (cliente_email),
     INDEX idx_pedidos_cliente (cliente_id)
@@ -260,12 +261,22 @@ export const TABELAS_MYSQL = [
     CONSTRAINT fk_cartao_impressora FOREIGN KEY (impressora_id) REFERENCES impressoras(id) ON DELETE SET NULL
   ) ${OPCOES}`,
 
+  `CREATE TABLE IF NOT EXISTS fornecedores (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    nome VARCHAR(120) NOT NULL UNIQUE,
+    contato ${V(120)}, telefone ${V(30)}, email ${V(160)}, site ${V(300)}, documento ${V(30)},
+    observacoes TEXT,
+    ativo TINYINT DEFAULT 1,
+    criado_em ${AGORA}
+  ) ${OPCOES}`,
+
   `CREATE TABLE IF NOT EXISTS insumo_compras (
     id INT AUTO_INCREMENT PRIMARY KEY,
     insumo_id INT NOT NULL,
     quantidade INT NOT NULL,
     valor_cents INT NOT NULL,
     fornecedor ${V(120)},
+    fornecedor_id INT NULL,
     criado_em ${AGORA},
     INDEX idx_compras_insumo (insumo_id),
     CONSTRAINT fk_compra_insumo FOREIGN KEY (insumo_id) REFERENCES insumos(id) ON DELETE CASCADE
@@ -290,4 +301,4 @@ export const TABELAS_MYSQL = [
 ];
 
 /** Ordem para copiar dados (pais antes dos filhos). */
-export const ORDEM_TABELAS = ['produtos', 'clientes', 'pedidos', 'historico', 'encomendas', 'cupons', 'avaliacoes', 'posts', 'perguntas', 'ajustes', 'usuarios', 'revenda_pedidos', 'impressoras', 'insumos', 'producao_cartoes', 'insumo_compras', 'producao_perdas'];
+export const ORDEM_TABELAS = ['produtos', 'clientes', 'pedidos', 'historico', 'encomendas', 'cupons', 'avaliacoes', 'posts', 'perguntas', 'ajustes', 'usuarios', 'revenda_pedidos', 'impressoras', 'insumos', 'producao_cartoes', 'fornecedores', 'insumo_compras', 'producao_perdas'];

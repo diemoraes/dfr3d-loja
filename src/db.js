@@ -283,13 +283,28 @@ CREATE TABLE IF NOT EXISTS producao_cartoes (
 );
 CREATE INDEX IF NOT EXISTS idx_producao_coluna ON producao_cartoes(coluna, posicao);
 
+-- Fornecedores dos insumos
+CREATE TABLE IF NOT EXISTS fornecedores (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  nome        TEXT UNIQUE NOT NULL COLLATE NOCASE,
+  contato     TEXT DEFAULT '',                   -- pessoa com quem fala
+  telefone    TEXT DEFAULT '',
+  email       TEXT DEFAULT '',
+  site        TEXT DEFAULT '',
+  documento   TEXT DEFAULT '',                   -- CNPJ / CPF
+  observacoes TEXT DEFAULT '',
+  ativo       INTEGER DEFAULT 1,
+  criado_em   TEXT DEFAULT (datetime('now','localtime'))
+);
+
 -- Compras de insumos (o estoque sobe e o custo vira o custo médio)
 CREATE TABLE IF NOT EXISTS insumo_compras (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   insumo_id   INTEGER NOT NULL REFERENCES insumos(id) ON DELETE CASCADE,
   quantidade  INTEGER NOT NULL,                  -- na unidade do insumo (g, un, m)
   valor_cents INTEGER NOT NULL,                  -- quanto foi pago no total
-  fornecedor  TEXT DEFAULT '',
+  fornecedor  TEXT DEFAULT '',                   -- nome digitado (compras antigas)
+  fornecedor_id INTEGER,                         -- cadastro de fornecedores
   criado_em   TEXT DEFAULT (datetime('now','localtime'))
 );
 CREATE INDEX IF NOT EXISTS idx_compras_insumo ON insumo_compras(insumo_id);
@@ -350,6 +365,8 @@ adicionarColuna('insumos', 'custo_cents', 'INTEGER');
 adicionarColuna('producao_cartoes', 'concluido_em', 'TEXT');            // quando chegou em Pronto
 adicionarColuna('producao_cartoes', 'custo_cents', 'INTEGER');          // custo do material ao concluir
 adicionarColuna('producao_cartoes', 'imprimindo_desde', 'TEXT');        // quando entrou em Imprimindo (tempo que falta)
+adicionarColuna('pedidos', 'insumos_usados', "TEXT DEFAULT '[]'");
+adicionarColuna('insumo_compras', 'fornecedor_id', 'INTEGER');       // sacolas do PDV [{insumo_id, quantidade}] (voltam se cancelar)
 if (!ehMysql) db.exec('CREATE INDEX IF NOT EXISTS idx_pedidos_cliente ON pedidos(cliente_id); CREATE INDEX IF NOT EXISTS idx_pedidos_email ON pedidos(cliente_email);');
 
 // ml_item_id era VARCHAR(40) (1 código MLB); agora guarda vários, separados por vírgula, quando
@@ -378,6 +395,8 @@ if (ehMysql) {
   adicionarColunaMysql('producao_cartoes', 'concluido_em', 'DATETIME NULL');
   adicionarColunaMysql('producao_cartoes', 'custo_cents', 'INT NULL');
   adicionarColunaMysql('producao_cartoes', 'imprimindo_desde', 'DATETIME NULL');
+  adicionarColunaMysql('pedidos', 'insumos_usados', 'TEXT');
+  adicionarColunaMysql('insumo_compras', 'fornecedor_id', 'INT NULL');
 }
 
 // ---------- Primeira vez no MySQL: copia os dados do SQLite antigo (se existir) ----------
@@ -446,6 +465,13 @@ if (db.prepare('SELECT COUNT(*) n FROM usuarios').get().n === 0) {
   }
 }
 
+// Fornecedores digitados nas compras antes do cadastro existir: entram no cadastro e as compras são ligadas a eles
+for (const { fornecedor } of db.prepare("SELECT DISTINCT fornecedor FROM insumo_compras WHERE fornecedor != '' AND fornecedor_id IS NULL").all()) {
+  let f = db.prepare('SELECT id FROM fornecedores WHERE LOWER(nome) = LOWER(?)').get(fornecedor);
+  if (!f) f = { id: Number(db.prepare('INSERT INTO fornecedores (nome) VALUES (?)').run(fornecedor).lastInsertRowid) };
+  db.prepare('UPDATE insumo_compras SET fornecedor_id = ? WHERE fornecedor = ? AND fornecedor_id IS NULL').run(f.id, fornecedor);
+}
+
 export const STATUS_REVENDA = {
   pendente: 'Pendente',
   em_preparacao: 'Em preparação',
@@ -467,6 +493,7 @@ export const STATUS_ENCOMENDA = {
   nova: 'Nova',
   orcada: 'Orçamento enviado',
   aprovada: 'Aprovada',
+  entregue: 'Entregue',
   recusada: 'Recusada',
 };
 

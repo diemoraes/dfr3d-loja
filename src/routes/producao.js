@@ -4,7 +4,7 @@ import { sendJson, readJson, HttpError, limpar, exigir, reais } from '../http.js
 import { exigirAdmin } from '../auth.js';
 
 export const COLUNAS_PRODUCAO = { ideias: 'Ideias', fila: 'A imprimir', imprimindo: 'Imprimindo', acabamento: 'Acabamento', pronto: 'Pronto' };
-export const TIPOS_INSUMO = { filamento: 'Filamento', argola: 'Argola', saco: 'Saco', embalagem: 'Embalagem', outro: 'Outro' };
+export const TIPOS_INSUMO = { filamento: 'Filamento', argola: 'Argola', nfc: 'Tag NFC', saco: 'Saco / sacola', embalagem: 'Embalagem', outro: 'Outro' };
 export const UNIDADES = { g: 'gramas', un: 'unidades', m: 'metros' };
 
 function transacao(fn) {
@@ -31,11 +31,14 @@ function movimentarInsumos(lista, sinal) {
   for (const i of lista) db.prepare('UPDATE insumos SET estoque = estoque + ? WHERE id = ?').run(sinal * i.quantidade, i.insumo_id);
 }
 
-/** O que a peça gasta: os insumos (total do cartão) + as gramas de cada filamento do estoque × quantidade. */
+/**
+ * O que a peça gasta: outros insumos (argola, NFC…: por peça × quantidade; os antigos, sem `por_peca`, são o total
+ * do cartão) + as gramas de cada filamento do estoque × quantidade.
+ */
 function consumo(c) {
   const total = new Map();
   const somar = (id, q) => total.set(id, (total.get(id) || 0) + q);
-  for (const i of lerJson(c.insumos)) somar(i.insumo_id, i.quantidade);
+  for (const i of lerJson(c.insumos)) somar(i.insumo_id, i.por_peca ? i.quantidade * c.quantidade : i.quantidade);
   for (const f of lerJson(c.filamentos)) if (f.insumo_id && f.gramas) somar(f.insumo_id, f.gramas * c.quantidade);
   return [...total].map(([insumo_id, quantidade]) => ({ insumo_id, quantidade }));
 }
@@ -82,7 +85,7 @@ function dadosCartao(b, atual = {}) {
   const link = limpar(b.link ?? atual.link, 600);
   exigir(!link || /^https?:\/\//i.test(link), 'O link precisa começar com http:// ou https://.');
   const insumos = b.insumos === undefined ? lerJson(atual.insumos) : (Array.isArray(b.insumos) ? b.insumos : [])
-    .map((i) => ({ insumo_id: Number(i.insumo_id), quantidade: Math.floor(Number(i.quantidade)) }))
+    .map((i) => ({ insumo_id: Number(i.insumo_id), quantidade: Math.floor(Number(i.quantidade)), ...(i.por_peca === false ? {} : { por_peca: true }) }))
     .filter((i) => i.insumo_id && i.quantidade > 0);
   for (const i of insumos) buscar('insumos', i.insumo_id, 'Insumo');
   exigir(new Set(insumos.map((i) => i.insumo_id)).size === insumos.length, 'O mesmo insumo aparece duas vezes na peça.');
@@ -124,6 +127,15 @@ function novoCartao(dados, { historico = false } = {}) {
   acertarCartao(null, db.prepare('SELECT * FROM producao_cartoes WHERE id = ?').get(id));
   if (historico) db.prepare('UPDATE producao_cartoes SET concluido_em = NULL WHERE id = ?').run(id);
   return id;
+}
+
+/** Fornecedor da compra: pelo id do cadastro ou pelo nome digitado (nome novo entra no cadastro). null = sem fornecedor. */
+function resolverFornecedor(b) {
+  if (b.fornecedor_id) return buscar('fornecedores', b.fornecedor_id, 'Fornecedor').id;
+  const nome = limpar(b.fornecedor, 120);
+  if (!nome) return null;
+  const f = db.prepare('SELECT id FROM fornecedores WHERE LOWER(nome) = LOWER(?)').get(nome);
+  return f ? f.id : Number(db.prepare('INSERT INTO fornecedores (nome) VALUES (?)').run(nome).lastInsertRowid);
 }
 
 // ---------- Relatório vendas × produção ----------
@@ -182,9 +194,12 @@ function relatorio(de, ate) {
 
   // Compras de insumos no período
   const compras = { valor_cents: 0, itens: [] };
-  for (const c of db.prepare(`SELECT c.quantidade, c.valor_cents, c.fornecedor, c.criado_em, i.nome, i.cor, i.unidade FROM insumo_compras c
-      JOIN insumos i ON i.id = c.insumo_id WHERE c.criado_em >= ? AND c.criado_em <= ? ORDER BY c.criado_em DESC`).all(ini, fim)) {
+  compras.por_fornecedor = {};
+  for (const c of db.prepare(`SELECT c.quantidade, c.valor_cents, COALESCE(f.nome, c.fornecedor) AS fornecedor, c.criado_em, i.nome, i.cor, i.unidade FROM insumo_compras c
+      JOIN insumos i ON i.id = c.insumo_id LEFT JOIN fornecedores f ON f.id = c.fornecedor_id WHERE c.criado_em >= ? AND c.criado_em <= ? ORDER BY c.criado_em DESC`).all(ini, fim)) {
     compras.valor_cents += c.valor_cents; compras.itens.push(c);
+    const f = (compras.por_fornecedor[c.fornecedor || 'Sem fornecedor'] ||= { compras: 0, valor_cents: 0 });
+    f.compras++; f.valor_cents += c.valor_cents;
   }
 
   const comparativo = [...porPeca.values()].sort((a, b) => b.vendidas - a.vendidas || b.produzidas - a.produzidas || a.peca.localeCompare(b.peca));
@@ -264,7 +279,8 @@ export function rotasProducao(r) {
       impressoras: db.prepare('SELECT * FROM impressoras ORDER BY ativo DESC, nome').all(),
       insumos: db.prepare('SELECT * FROM insumos ORDER BY ativo DESC, tipo, nome').all(),
       produtos: db.prepare('SELECT nome, categoria, cores FROM produtos ORDER BY nome').all(), // sugestões do formulário
-      fornecedores: db.prepare("SELECT DISTINCT fornecedor FROM insumo_compras WHERE fornecedor != '' ORDER BY fornecedor").all().map((f) => f.fornecedor),
+      fornecedores: db.prepare(`SELECT f.*, COUNT(c.id) compras, COALESCE(SUM(c.valor_cents), 0) total_cents, MAX(c.criado_em) ultima_compra
+        FROM fornecedores f LEFT JOIN insumo_compras c ON c.fornecedor_id = f.id GROUP BY f.id ORDER BY f.ativo DESC, f.nome`).all(),
       motivos: db.prepare("SELECT DISTINCT motivo FROM producao_perdas WHERE motivo != '' ORDER BY motivo").all().map((m) => m.motivo),
       perdas: Object.fromEntries(db.prepare('SELECT cartao_id, SUM(pecas) n FROM producao_perdas WHERE cartao_id IS NOT NULL GROUP BY cartao_id').all().map((p) => [p.cartao_id, p.n])),
     });
@@ -453,6 +469,44 @@ export function rotasProducao(r) {
     sendJson(res, 200, { ok: true });
   });
 
+  // ---------- Fornecedores ----------
+  const dadosFornecedor = (b) => {
+    const nome = limpar(b.nome, 120);
+    exigir(nome, 'Informe o nome do fornecedor.');
+    const email = limpar(b.email, 160);
+    exigir(!email || /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email), 'E-mail inválido.');
+    const site = limpar(b.site, 300);
+    exigir(!site || /^https?:\/\//i.test(site), 'O site precisa começar com http:// ou https://.');
+    return [nome, limpar(b.contato, 120), limpar(b.telefone, 30), email, site, limpar(b.documento, 30), limpar(b.observacoes, 1000), b.ativo === false ? 0 : 1];
+  };
+  const nomeDuplicado = (e) => { if (/UNIQUE|Duplicate/i.test(e.message)) throw new HttpError(400, 'Já existe um fornecedor com esse nome.'); throw e; };
+  r.post('/api/admin/producao/fornecedores', async (req, res) => {
+    exigirAdmin(req);
+    let id;
+    try { id = Number(db.prepare('INSERT INTO fornecedores (nome, contato, telefone, email, site, documento, observacoes, ativo) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(...dadosFornecedor(await readJson(req))).lastInsertRowid); }
+    catch (e) { nomeDuplicado(e); }
+    sendJson(res, 201, { ok: true, id });
+  });
+  r.put('/api/admin/producao/fornecedores/:id', async (req, res, { params }) => {
+    exigirAdmin(req);
+    const f = buscar('fornecedores', params.id, 'Fornecedor');
+    try { db.prepare('UPDATE fornecedores SET nome = ?, contato = ?, telefone = ?, email = ?, site = ?, documento = ?, observacoes = ?, ativo = ? WHERE id = ?').run(...dadosFornecedor(await readJson(req)), f.id); }
+    catch (e) { nomeDuplicado(e); }
+    sendJson(res, 200, { ok: true });
+  });
+  r.delete('/api/admin/producao/fornecedores/:id', (req, res, { params }) => {
+    exigirAdmin(req);
+    const f = buscar('fornecedores', params.id, 'Fornecedor');
+    exigir(!db.prepare('SELECT 1 FROM insumo_compras WHERE fornecedor_id = ?').get(f.id), 'Este fornecedor tem compras registradas. Desmarque "Ativo" em vez de excluir.');
+    db.prepare('DELETE FROM fornecedores WHERE id = ?').run(f.id);
+    sendJson(res, 200, { ok: true });
+  });
+  r.get('/api/admin/producao/fornecedores/:id/compras', (req, res, { params }) => {
+    exigirAdmin(req);
+    sendJson(res, 200, db.prepare(`SELECT c.*, i.nome, i.cor, i.unidade FROM insumo_compras c JOIN insumos i ON i.id = c.insumo_id
+      WHERE c.fornecedor_id = ? ORDER BY c.id DESC LIMIT 100`).all(Number(params.id)));
+  });
+
   // ---------- Insumos ----------
   const dadosInsumo = (b) => {
     const nome = limpar(b.nome, 160);
@@ -478,7 +532,8 @@ export function rotasProducao(r) {
   // Compra: soma ao estoque e recalcula o custo médio (o que sobrou + o que chegou)
   r.get('/api/admin/producao/insumos/:id/compras', (req, res, { params }) => {
     exigirAdmin(req);
-    sendJson(res, 200, db.prepare('SELECT * FROM insumo_compras WHERE insumo_id = ? ORDER BY id DESC LIMIT 50').all(Number(params.id)));
+    sendJson(res, 200, db.prepare(`SELECT c.*, COALESCE(f.nome, c.fornecedor) AS fornecedor FROM insumo_compras c LEFT JOIN fornecedores f ON f.id = c.fornecedor_id
+      WHERE c.insumo_id = ? ORDER BY c.id DESC LIMIT 50`).all(Number(params.id)));
   });
 
   r.post('/api/admin/producao/insumos/:id/compras', async (req, res, { params }) => {
@@ -489,12 +544,13 @@ export function rotasProducao(r) {
     const valor = reais(b.valor);
     exigir(Number.isFinite(valor) && valor >= 0, 'Informe o valor pago.');
     transacao(() => {
+      const fornecedorId = resolverFornecedor(b);
       const i = buscar('insumos', params.id, 'Insumo');
       const base = i.unidade === 'g' ? 1000 : 1; // custo guardado por kg quando a unidade é grama
       const sobra = Math.max(i.estoque, 0);
       const custoUnit = i.custo_cents == null || sobra === 0 ? valor / quantidade : (sobra * i.custo_cents / base + valor) / (sobra + quantidade);
       db.prepare('UPDATE insumos SET estoque = estoque + ?, custo_cents = ? WHERE id = ?').run(quantidade, Math.round(custoUnit * base), i.id);
-      db.prepare('INSERT INTO insumo_compras (insumo_id, quantidade, valor_cents, fornecedor) VALUES (?, ?, ?, ?)').run(i.id, quantidade, valor, limpar(b.fornecedor, 120));
+      db.prepare('INSERT INTO insumo_compras (insumo_id, quantidade, valor_cents, fornecedor_id) VALUES (?, ?, ?, ?)').run(i.id, quantidade, valor, fornecedorId);
     });
     sendJson(res, 201, buscar('insumos', params.id, 'Insumo'));
   });

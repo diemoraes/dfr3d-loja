@@ -33,6 +33,7 @@ Loja virtual em Node.js com vitrine, carrinho, Mercado Pago (Pix com desconto, c
   - **Filamento:** cor e gramas por peça. Com **AMS** marcado, dá para colocar várias cores (até 16).
     Escolhendo o filamento do estoque, as gramas × quantidade saem do estoque quando a peça chega em Pronto.
   - Ao colocar uma peça em **Imprimindo**, é preciso dizer em qual impressora. Peças soltas nessa etapa aparecem com aviso em 🖨️ Impressoras.
+  - **Outros insumos por peça:** argola do chaveiro, tag NFC etc., com os atalhos **+ Argola** e **+ NFC**. A quantidade é por peça (× quantidade do cartão) e sai do estoque em Pronto.
   - **⚠️ Perdas:** no cartão, registre a impressão que falhou (peças, até quantos % imprimiu, motivo e impressora).
     O filamento gasto sai do estoque e o custo da perda é calculado. "Desfazer" apaga a perda e devolve o filamento.
 - **Enviar para a produção:** botão no pedido (loja ou PDV) e na encomenda de revenda. Ele cria um cartão em "A imprimir" para cada item.
@@ -44,6 +45,9 @@ Loja virtual em Node.js com vitrine, carrinho, Mercado Pago (Pix com desconto, c
   - Autocompletar em nome, cor, marca e fornecedor.
   - **Custo:** filamento em R$ **por kg**; os outros insumos por unidade ou por metro.
     Com o custo preenchido, a peça mostra o custo do material por peça e no total (gramas × R$/kg + outros insumos).
+- **🏭 Fornecedores:** nome, contato, WhatsApp, e-mail, site, CNPJ e observações, com total comprado, número de compras e última compra.
+  - Na compra do insumo, o fornecedor tem autocompletar. Um nome novo digitado ali entra no cadastro sozinho.
+  - Fornecedores digitados em compras antigas entram no cadastro automaticamente. O relatório mostra as compras por fornecedor.
 - **🖨️ Impressoras:** cadastro e o que cada uma está imprimindo agora (Livre / Imprimindo / Parada).
   - Para cada peça imprimindo: **quanto falta**, uma **barra de progresso** e uma animação da impressora.
   - A conta é tempo da peça × quantidade, a partir da hora em que ela entrou em Imprimindo, e atualiza a cada 30 s. "Recomeçar contagem" zera o relógio se a impressão foi reiniciada.
@@ -67,6 +71,7 @@ Loja virtual em Node.js com vitrine, carrinho, Mercado Pago (Pix com desconto, c
 - **PDV (/vendas → PDV):** toque nos produtos, escolha a forma de pagamento (dinheiro, Pix, crédito ou débito) e finalize.
   - A venda baixa o estoque (e o do Mercado Livre) e aparece em **Pedidos** como "Entregue", com a marca "PDV" e quem vendeu.
   - Só os sócios dão desconto. Para cancelar uma venda, mude o pedido para "Cancelado": o estoque volta.
+  - **Sacola usada:** escolha qual sacola ou embalagem (insumos do tipo "Saco / sacola" ou "Embalagem") e a quantidade. Sai do estoque de insumos e volta se a venda for cancelada.
   - **Venda feita por um acesso de revenda:** vale o **preço de revenda** (é o que a loja recebe), e a venda entra no histórico de quem vendeu como encomenda **Entregue**.
     No PDV aparecem só os produtos com preço de revenda. Se a venda for cancelada, essa encomenda vira "Recusada".
 - **Encomendas de revenda (/vendas → Minhas encomendas):** quem revende escolhe os produtos pelo **preço de revenda** e envia.

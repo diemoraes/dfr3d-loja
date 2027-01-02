@@ -159,8 +159,11 @@
   async function pdv() {
     const c = $('#conteudo');
     c.innerHTML = '<p class="carregando">Carregando…</p>';
-    const [lista, historico] = await Promise.all([api('/api/vendas/catalogo'), api('/api/vendas/pdv')]);
+    const [lista, historico, sacolas] = await Promise.all([api('/api/vendas/catalogo'), api('/api/vendas/pdv'), api('/api/vendas/sacolas')]);
     const socio = me.papel === 'socio';
+    const linhaSacola = () => `<div class="linha-sacola" style="display:flex;gap:.5rem;margin-bottom:.4rem">
+      <select name="sacola" style="flex:1"><option value="">Sem sacola</option>${sacolas.map((s) => `<option value="${s.id}">${esc(s.nome)}${s.cor ? ` · ${esc(s.cor)}` : ''}${s.estoque <= 0 ? ' (sem estoque)' : ''}</option>`).join('')}</select>
+      <input name="qtd-sacola" type="number" min="1" max="100" value="1" style="width:70px" aria-label="Quantidade de sacolas"></div>`;
     catalogo = socio ? lista : lista.filter((p) => p.preco_revenda_cents !== null);
     const totalHoje = historico.hoje.reduce((s, h) => s + h.total, 0), nHoje = historico.hoje.reduce((s, h) => s + h.n, 0);
     c.innerHTML = `
@@ -174,6 +177,8 @@
           <div class="resumo" style="position:static" id="totais-pdv"></div>
           ${socio ? '<div class="campo"><label for="pdv-desc">Desconto (R$)</label><input id="pdv-desc" inputmode="decimal" placeholder="0,00"></div>' : ''}
           <div class="campo"><label>Pagamento</label><div class="formas-pdv">${Object.entries(historico.formas).map(([k, v]) => `<button type="button" class="btn pequeno ${k === formaPdv ? '' : 'contorno'}" data-forma="${k}"><span>${esc(v)}</span></button>`).join('')}</div></div>
+          ${sacolas.length ? `<div class="campo"><label>Sacola usada</label><div id="sacolas-pdv">${linhaSacola()}</div>
+            <button type="button" class="link-btn" id="add-sacola">+ outra sacola</button></div>` : ''}
           <div class="linha-campos">
             <div class="campo"><label for="pdv-cliente">Cliente <span class="suave">(opcional)</span></label><input id="pdv-cliente" autocomplete="off"></div>
             <div class="campo"><label for="pdv-tel">WhatsApp <span class="suave">(opcional)</span></label><input id="pdv-tel" inputmode="tel" autocomplete="off"></div>
@@ -212,6 +217,9 @@
       c.querySelectorAll('[data-forma]').forEach((x) => x.classList.toggle('contorno', x !== b));
     };
     atualizar();
+    $('#add-sacola')?.addEventListener('click', () => {
+      if (c.querySelectorAll('.linha-sacola').length < 5) $('#sacolas-pdv').insertAdjacentHTML('beforeend', linhaSacola());
+    });
 
     $('#form-pdv').onsubmit = async (e) => {
       e.preventDefault();
@@ -221,7 +229,10 @@
       if (!Number.isFinite(desconto) || desconto < 0) return toast('Desconto inválido.');
       const botao = $('#finalizar'); botao.disabled = true;
       try {
-        const r = await api('/api/vendas/pdv', { method: 'POST', body: { itens: carrinho.pdv.map(paraApi), forma_pagamento: formaPdv, desconto_cents: desconto,
+        const usadas = [...c.querySelectorAll('.linha-sacola')].map((l) => ({ insumo_id: l.querySelector('[name=sacola]').value, quantidade: l.querySelector('[name=qtd-sacola]').value }))
+          .filter((s) => s.insumo_id);
+        if (new Set(usadas.map((s) => s.insumo_id)).size !== usadas.length) { botao.disabled = false; return toast('A mesma sacola foi escolhida duas vezes.'); }
+        const r = await api('/api/vendas/pdv', { method: 'POST', body: { itens: carrinho.pdv.map(paraApi), forma_pagamento: formaPdv, desconto_cents: desconto, sacolas: usadas,
           cliente_nome: $('#pdv-cliente').value, cliente_telefone: $('#pdv-tel').value, observacoes: $('#pdv-obs').value } });
         carrinho.pdv = []; formaPdv = '';
         toast(`Venda ${r.codigo} registrada: ${brl(r.total_cents)}`);
