@@ -46,10 +46,21 @@ function colocarImagens(cartoes) {
 function cartoesDoQuadro() {
   const todos = db.prepare('SELECT * FROM producao_cartoes ORDER BY coluna, posicao, id').all().map((c) => cartaoSaida(c));
   colocarImagens(todos);
-  const fila = todos.filter((c) => c.coluna === 'prioridade')
-    .sort((a, b) => (a.prioridade_ordem ?? Infinity) - (b.prioridade_ordem ?? Infinity) || String(a.criado_em).localeCompare(String(b.criado_em)) || a.id - b.id);
-  fila.forEach((c, i) => { c.ordem = i + 1; });
+  const fila = ordenarFila(todos.filter((c) => c.coluna === 'prioridade'));
   return [...todos.filter((c) => c.coluna !== 'prioridade'), ...fila];
+}
+
+/** Ordena a Linha de produção (número de prioridade, depois chegada) e marca a posição em `ordem`. */
+function ordenarFila(fila) {
+  fila.sort((a, b) => (a.prioridade_ordem ?? Infinity) - (b.prioridade_ordem ?? Infinity) || String(a.criado_em).localeCompare(String(b.criado_em)) || a.id - b.id);
+  fila.forEach((c, i) => { c.ordem = i + 1; });
+  return fila;
+}
+
+/** Posição de cada cartão na Linha de produção: Map id → { ordem, prioridade_ordem }. */
+export function posicoesDaFila() {
+  const fila = ordenarFila(db.prepare("SELECT id, prioridade_ordem, criado_em FROM producao_cartoes WHERE coluna = 'prioridade'").all());
+  return new Map(fila.map((c) => [c.id, { ordem: c.ordem, prioridade: c.prioridade_ordem }]));
 }
 
 const cartaoSaida = (c) => ({ ...c, insumos: lerJson(c.insumos), filamentos: lerJson(c.filamentos), ams: Boolean(c.ams) });

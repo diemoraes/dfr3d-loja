@@ -346,6 +346,7 @@ adicionarColuna('produtos', 'ml_item_id', "TEXT DEFAULT ''");
 adicionarColuna('produtos', 'tiktok_item_id', "TEXT DEFAULT ''");       // código do produto no TikTok Shop
 adicionarColuna('produtos', 'promo_pct', 'INTEGER DEFAULT 0');           // % de desconto da promoção
 adicionarColuna('produtos', 'promo_ate', "TEXT DEFAULT ''");             // AAAA-MM-DD (vazio = sem prazo)
+adicionarColuna('pedidos', 'data_prometida', "TEXT DEFAULT ''");       // PDV: data que o vendedor prometeu ao cliente (só consulta; não é a previsão da produção)
 adicionarColuna('pedidos', 'desconto_cents', 'INTEGER DEFAULT 0');
 adicionarColuna('pedidos', 'cupom', "TEXT DEFAULT ''");
 adicionarColuna('pedidos', 'forma_pagamento', "TEXT DEFAULT ''");     // pix | cartao
@@ -419,6 +420,7 @@ if (ehMysql) {
   adicionarColunaMysql('produtos', 'personalizacao_campos', 'TEXT');
   adicionarColunaMysql('produtos', 'preco_revenda_cents', 'INT NULL');
   adicionarColunaMysql('pedidos', 'vendedor_id', 'INT NULL');
+  adicionarColunaMysql('pedidos', 'data_prometida', 'VARCHAR(10) NULL');
   adicionarColunaMysql('producao_cartoes', 'filamentos', 'TEXT');
   adicionarColunaMysql('producao_cartoes', 'ams', 'TINYINT DEFAULT 0');
   adicionarColunaMysql('producao_cartoes', 'tempo_min', 'INT NULL');

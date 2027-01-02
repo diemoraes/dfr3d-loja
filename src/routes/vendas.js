@@ -4,7 +4,7 @@ import { sendJson, readJson, HttpError, limpar, soDigitos, exigir, emailValido, 
 import { exigirUsuario, exigirAdmin } from '../auth.js';
 import { carregarItens, itensDoPedido, subtotalDe, precoRevenda, validarCupom, calcularTotais, descricaoCupom } from '../precos.js';
 import { emitir, eventos } from '../eventos.js';
-import { enviarParaProducao } from './producao.js';
+import { enviarParaProducao, posicoesDaFila } from './producao.js';
 
 /** Desconto máximo numa venda do PDV (cupom + desconto manual somados), em % do valor dos produtos. */
 export const DESCONTO_MAX_PDV_PCT = 20;
@@ -243,6 +243,9 @@ export function rotasVendas(r) {
         subtotal, desconto, total, JSON.stringify(itensPedido), limpar(b.observacoes, 1000), b.forma_pagamento, u.id, '[]',
         cupom?.codigo || '', cupom ? 1 : 0, cliente?.id ?? null, cliente?.cpf || '', prazo, pago, JSON.stringify(pagamentos), sinal !== null ? 'sinal' : '',
       );
+      // Data prometida ao cliente: só para consulta (não mexe em prazo nem em produção)
+      const prometida = /^\d{4}-\d{2}-\d{2}$/.test(String(b.data_prometida || '')) ? String(b.data_prometida) : '';
+      if (prometida && encomendados.length) db.prepare('UPDATE pedidos SET data_prometida = ? WHERE id = ?').run(prometida, Number(info.lastInsertRowid));
       if (cupom) db.prepare('UPDATE cupons SET usos = usos + 1 WHERE codigo = ?').run(cupom.codigo);
       pedidoId = Number(info.lastInsertRowid);
       if (revendedora) db.prepare('UPDATE pedidos SET repasse_cents = ? WHERE id = ?').run(repasseDosItens(itens), pedidoId);
@@ -278,14 +281,15 @@ export function rotasVendas(r) {
     const statusSql = { abertas: "IN ('em_producao', 'pronto_retirada')", em_producao: "IN ('em_producao')", atrasadas: "IN ('em_producao')", pronto_retirada: "IN ('pronto_retirada')",
       entregue: "IN ('entregue')", cancelado: "IN ('cancelado')", todas: "IN ('em_producao', 'pronto_retirada', 'entregue', 'cancelado')" }[filtroStatus];
     const hojeSp = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
-    const lista = db.prepare(`SELECT p.id, p.codigo, p.status, p.cliente_nome, p.cliente_telefone, p.cliente_email, p.itens, p.total_cents, p.entrega_prazo, p.criado_em,
+    const posicoes = posicoesDaFila(); // posição de cada peça na Linha de produção
+    const lista = db.prepare(`SELECT p.id, p.codigo, p.status, p.cliente_nome, p.cliente_telefone, p.cliente_email, p.itens, p.total_cents, p.entrega_prazo, p.data_prometida, p.criado_em,
         p.pago_cents, p.pagamentos, p.forma_pagamento, us.nome AS vendedor
       FROM pedidos p LEFT JOIN usuarios us ON us.id = p.vendedor_id
       WHERE p.origem = 'pdv' AND p.status ${statusSql}${filtroStatus === 'abertas' || filtroStatus === 'em_producao' || filtroStatus === 'pronto_retirada' || filtroStatus === 'atrasadas' ? '' : " AND p.itens LIKE '%\"encomenda\":true%'"}${minhas}
         ${de ? 'AND substr(p.criado_em, 1, 10) >= ?' : ''} ${ate ? 'AND substr(p.criado_em, 1, 10) <= ?' : ''}
         ORDER BY ${['entregue', 'cancelado', 'todas'].includes(filtroStatus) ? 'p.id DESC' : 'p.status DESC, p.id'}`).all(...(u.papel === 'socio' ? [] : [u.id]), ...(de ? [de] : []), ...(ate ? [ate] : []))
       .map((p) => {
-        const cartoes = db.prepare('SELECT coluna, quantidade, pedido_item FROM producao_cartoes WHERE pedido_codigo = ?').all(p.codigo);
+        const cartoes = db.prepare('SELECT id, coluna, quantidade, pedido_item FROM producao_cartoes WHERE pedido_codigo = ?').all(p.codigo);
         const [ano, mes, dia] = String(p.criado_em).slice(0, 10).split('-').map(Number); // dia da venda (horário de SP) + prazo
         const previsto = p.entrega_prazo ? new Date(Date.UTC(ano, mes - 1, dia + p.entrega_prazo)).toISOString().slice(0, 10) : '';
         // Por item: pedidas, entregues, prontas para retirar (no quadro e ainda não entregues) e quantas faltam
@@ -297,7 +301,9 @@ export function rotasVendas(r) {
         const entregas = itens.flatMap((i) => i.entregas || []).map((e) => e.em).sort();
         return { ...p, ...pagamentosDaVenda(p), status_nome: STATUS_PEDIDO[p.status], itens, previsto, entregue_em: p.status === 'entregue' ? (entregas.at(-1) || '') : '',
           producao: { total: cartoes.length, prontas: cartoes.filter((c) => c.coluna === 'pronto').length,
-            imprimindo: cartoes.filter((c) => ['imprimindo', 'acabamento'].includes(c.coluna)).length } };
+            imprimindo: cartoes.filter((c) => ['imprimindo', 'acabamento'].includes(c.coluna)).length,
+            // onde a peça está na fila de impressão: a mais à frente do pedido (1 = imprime primeiro) e o nº de prioridade, se definido
+            fila: (() => { const x = cartoes.map((c) => posicoes.get(c.id)).filter(Boolean); return x.length ? { ordem: Math.min(...x.map((y) => y.ordem)), prioridade: x.map((y) => y.prioridade).filter((n) => n !== null && n !== undefined).sort((a, b) => a - b)[0] ?? null, pecas: x.length } : null; })() } };
       })
       .filter((p) => (filtroStatus !== 'atrasadas' || (p.previsto && p.previsto < hojeSp))
         && (!busca || `${p.cliente_nome} ${p.codigo} ${p.itens.map((i) => i.nome).join(' ')}`.toLowerCase().includes(busca)));

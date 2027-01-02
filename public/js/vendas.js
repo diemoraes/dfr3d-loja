@@ -547,7 +547,7 @@
       const botao = $('#finalizar'); botao.disabled = true;
       try {
         const r = await api('/api/vendas/pdv', { method: 'POST', body: { itens: carrinho.pdv.map(paraApi), forma_pagamento: formaPdv, desconto_cents: desconto, kit: kit.valor(), cupom: cupomPdv,
-          cliente_id: clientePdv?.id || null, observacoes: $('#pdv-obs').value, prazo_dias: temEncomenda ? $('#pdv-prazo').value : undefined, sinal_cents: comSinal ? sinal : undefined } });
+          cliente_id: clientePdv?.id || null, observacoes: $('#pdv-obs').value, prazo_dias: temEncomenda ? $('#pdv-prazo').value : undefined, data_prometida: temEncomenda ? $('#pdv-prometida').value : undefined, sinal_cents: comSinal ? sinal : undefined } });
         carrinho.pdv = []; formaPdv = ''; cupomPdv = ''; descontoCupom = 0; clientePdv = null; sinalAtivo = false;
         toast(r.saldo_cents ? `Venda ${r.codigo}: sinal de ${brl(r.pago_cents)} recebido. Falta ${brl(r.saldo_cents)} na retirada (em “Encomendas”).`
           : r.encomenda ? `Venda ${r.codigo} registrada. Encomenda na produção (prazo ${r.prazo_dias} dia(s)). Acompanhe em “Encomendas”.` : `Venda ${r.codigo} registrada: ${brl(r.total_cents)}`);
@@ -612,6 +612,7 @@
     if (!box.querySelector('#pdv-prazo')) {
       box.innerHTML = `<div class="caixa aviso-encomenda"><div id="enc-resumo"></div>
         <div class="campo" style="margin:.6rem 0 0"><label for="pdv-prazo">Prazo para entregar (dias)</label><input id="pdv-prazo" type="number" min="1" max="120" value="${padrao}"></div>
+        <div class="campo" style="margin:.6rem 0 0"><label for="pdv-prometida">Data prometida ao cliente <span class="suave">(só consulta)</span></label><input id="pdv-prometida" type="date"><div class="ajuda">É a data que você combinou com o cliente. Não é a data de conclusão da impressão e não muda a produção.</div></div>
         ${me.papel !== 'vendedora' ? `<div class="campo" style="margin:.7rem 0 0"><label>💰 Pagamento agora</label>
           <div class="formas-pdv" id="modo-pag"><button type="button" class="btn pequeno ${sinalAtivo ? 'contorno' : ''}" data-modo="total"><span>Pagar tudo</span></button>
             <button type="button" class="btn pequeno ${sinalAtivo ? '' : 'contorno'}" data-modo="sinal"><span>Sinal</span></button></div>
@@ -653,7 +654,8 @@
       </div>`;
 
   const filtroEntrega = { status: 'linha', de: '', ate: '', busca: '' };
-  const GRUPO_PDV = { em_producao: 'andamento', pronto_retirada: 'concluido', entregue: 'entregue', cancelado: 'cancelado' };
+  // Em produção: só vira "Em andamento" quando alguma peça sai da fila e vai para Imprimindo (ou já está pronta)
+  const grupoPdv = (p) => (p.status === 'em_producao' ? (p.producao.imprimindo > 0 || p.producao.prontas > 0 ? 'andamento' : 'linha') : ({ pronto_retirada: 'concluido', entregue: 'entregue', cancelado: 'cancelado' }[p.status] || 'andamento'));
   const GRUPO_REVENDA = { pendente: 'solicitado', em_preparacao: 'andamento', entregue: 'entregue', recusada: 'cancelado' };
   const STATUS_FILTRO = { linha: '🔥 Linha de produção', solicitado: '📝 Solicitado', andamento: '🛠️ Em andamento', concluido: '✅ Concluído', cancelado: '✖ Cancelado / recusado', todas: 'Todas' };
 
@@ -679,9 +681,9 @@
     const termo = semAcento(filtroEntrega.busca);
     const revenda = pedidosRevenda.filter((r) => (!filtroEntrega.de || r.criado_em.slice(0, 10) >= filtroEntrega.de) && (!filtroEntrega.ate || r.criado_em.slice(0, 10) <= filtroEntrega.ate)
       && (!termo || semAcento(`${r.codigo} ${r.itens.map((i) => i.nome).join(' ')}`).includes(termo)));
-    const todas = [...lista.map((p) => ({ tipo: 'pdv', p, grupo: GRUPO_PDV[p.status] || 'andamento', em: p.criado_em, atrasado: Boolean(p.status === 'em_producao' && p.previsto && p.previsto < hoje) })),
+    const todas = [...lista.map((p) => ({ tipo: 'pdv', p, grupo: grupoPdv(p), em: p.criado_em, atrasado: Boolean(p.status === 'em_producao' && p.previsto && p.previsto < hoje) })),
       ...revenda.map((r) => ({ tipo: 'rev', r, grupo: GRUPO_REVENDA[r.status] || 'solicitado', em: r.criado_em }))].sort((a, b) => String(b.em).localeCompare(String(a.em)));
-    const combina = (it, st) => (st === 'todas' ? true : st === 'linha' ? ['solicitado', 'andamento'].includes(it.grupo) : it.grupo === st);
+    const combina = (it, st) => (st === 'todas' ? true : st === 'linha' ? ['solicitado', 'linha'].includes(it.grupo) : it.grupo === st);
     const visiveis = todas.filter((it) => combina(it, filtroEntrega.status));
     c.innerHTML = `<div class="cabecalho"><h1>Encomendas</h1>${vendedora ? '<button type="button" class="btn" id="nova-enc"><span>+ Nova encomenda</span></button>' : ''}</div>
       <p class="ajuda" style="margin-top:-.8rem">Acompanhe cada encomenda: solicitada, em andamento (na produção), pronta para retirar ou entregue. Quando a produção termina todas as peças, a venda passa sozinha para <b>Pronto p/ retirar</b>.</p>
@@ -730,6 +732,8 @@
             <span class="status-pedido st-${p.status}">${esc(p.status_nome)}</span></div>
           <div style="margin:.6rem 0">${p.itens.map(itemHtml).join('')}</div>
           ${pagamentoHtml}
+          ${p.status === 'em_producao' && !p.producao.imprimindo && !p.producao.prontas ? `<div class="fila-enc">🔥 <b>Linha de produção</b>${p.producao.fila ? ` · prioridade de impressão: <b>${p.producao.fila.ordem}º da fila</b>${p.producao.fila.prioridade ? ` (prioridade nº ${p.producao.fila.prioridade})` : ''}` : ' · ainda sem posição na fila'}${p.previsto ? ` · previsão de conclusão: <b class="${atrasado ? 'vermelho' : ''}">${dataBr(p.previsto)}${atrasado ? ' (atrasada)' : ''}</b>` : ' · sem data prevista'}</div>` : ''}
+          ${p.data_prometida ? `<div style="font-size:.9rem;margin-bottom:.4rem">📅 Prometida ao cliente: <b>${dataBr(p.data_prometida)}</b> <span class="suave">(só consulta)</span></div>` : ''}
           <div class="suave" style="font-size:.85rem">
             ${p.producao.total ? `Produção: <b>${p.producao.prontas} de ${p.producao.total}</b> cartão(ões) pronto(s)${p.producao.imprimindo ? ` · ${p.producao.imprimindo} imprimindo` : ''}` : 'Sem peças no quadro de produção'}
             ${p.previsto ? ` · previsto para <b class="${atrasado ? 'vermelho' : ''}">${dataBr(p.previsto)}${atrasado ? ' (atrasado)' : ''}</b>` : ''}

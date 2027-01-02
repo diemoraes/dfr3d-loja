@@ -63,6 +63,7 @@ export const TABELAS_MYSQL = [
     entrega_tipo VARCHAR(20) NOT NULL,
     entrega_servico ${V(120)}, entrega_servico_id ${V(40)},
     entrega_prazo INT NULL,
+    data_prometida VARCHAR(10) NULL, -- PDV: data prometida ao cliente (só consulta)
     frete_cents INT DEFAULT 0,
     subtotal_cents INT NOT NULL,
     total_cents INT NOT NULL,
