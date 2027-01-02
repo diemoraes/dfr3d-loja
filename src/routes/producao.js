@@ -20,12 +20,32 @@ const buscar = (tabela, id, nome) => {
   if (!r) throw new HttpError(404, `${nome} não encontrado(a).`);
   return r;
 };
+/** Foto pequena de cada cartão, do cadastro do produto: pelo item do pedido (quando veio de uma venda) ou pelo nome da peça. */
+function colocarImagens(cartoes) {
+  const capa = (json) => { const f = lerJson(json)[0]; return f ? `/uploads/${f}` : ''; };
+  const produtos = db.prepare('SELECT id, nome, imagens FROM produtos').all();
+  const porId = new Map(produtos.map((x) => [x.id, capa(x.imagens)]));
+  const porNome = new Map(produtos.map((x) => [x.nome.trim().toLowerCase(), capa(x.imagens)]));
+  const pedidos = new Map();
+  for (const c of cartoes) {
+    let img = '';
+    if (c.pedido_codigo && c.pedido_item !== null && c.pedido_item !== undefined) {
+      if (!pedidos.has(c.pedido_codigo)) pedidos.set(c.pedido_codigo, lerJson(db.prepare('SELECT itens FROM pedidos WHERE codigo = ?').get(c.pedido_codigo)?.itens));
+      const item = pedidos.get(c.pedido_codigo)[c.pedido_item];
+      if (item) img = porId.get(Number(item.produto_id)) || item.imagem || '';
+    }
+    if (!img) img = porNome.get(String(c.titulo).replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase()) || porNome.get(String(c.titulo).trim().toLowerCase()) || '';
+    c.imagem = img;
+  }
+}
+
 /**
  * Todos os cartões. Na Linha de produção a ordem é: primeiro os que têm número de prioridade (1, 2, 3…), depois os outros
  * por ordem de chegada (a encomenda mais antiga primeiro). `ordem` é a posição final (1º, 2º…).
  */
 function cartoesDoQuadro() {
   const todos = db.prepare('SELECT * FROM producao_cartoes ORDER BY coluna, posicao, id').all().map((c) => cartaoSaida(c));
+  colocarImagens(todos);
   const fila = todos.filter((c) => c.coluna === 'prioridade')
     .sort((a, b) => (a.prioridade_ordem ?? Infinity) - (b.prioridade_ordem ?? Infinity) || String(a.criado_em).localeCompare(String(b.criado_em)) || a.id - b.id);
   fila.forEach((c, i) => { c.ordem = i + 1; });

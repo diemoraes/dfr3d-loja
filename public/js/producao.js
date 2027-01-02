@@ -37,7 +37,7 @@ window.Producao = (() => {
     return `<article class="cartao-prod" draggable="true" data-cartao="${c.id}" ${visivel(c) ? '' : 'hidden'}>
       ${c.coluna === 'prioridade' ? `<div class="ordem-prod"><span class="posicao" title="Posição na linha de produção">${c.ordem}º</span>
         <label>Prioridade <input type="number" min="1" max="9999" inputmode="numeric" data-prioridade="${c.id}" value="${c.prioridade_ordem ?? ''}" placeholder="auto" title="Número da prioridade (1 = primeiro). Vazio: segue a ordem de chegada." aria-label="Prioridade de ${esc(c.titulo)}"></label></div>` : ''}
-      <div class="titulo">${esc(c.titulo)}</div>
+      <div class="linha-titulo">${c.imagem ? `<img class="foto-cartao" src="${esc(c.imagem)}" alt="" loading="lazy" draggable="false" onerror="this.remove()">` : ''}<div class="titulo">${esc(c.titulo)}</div></div>
       <div class="etiquetas-prod">
         ${c.quantidade > 1 ? `<span>${c.quantidade}×</span>` : ''}${c.cor ? `<span>🎨 ${esc(c.cor)}</span>` : ''}${c.ams ? '<span>AMS</span>' : ''}
         ${c.tempo_min ? `<span>⏱ ${tempoTexto(c.tempo_min * c.quantidade)}</span>` : ''}${c.filamentos.some((f) => f.gramas) ? `<span>⚖ ${c.filamentos.reduce((s, f) => s + (f.gramas || 0), 0) * c.quantidade} g</span>` : ''}
