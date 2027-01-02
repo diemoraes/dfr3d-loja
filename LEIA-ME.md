@@ -37,6 +37,8 @@ Loja virtual em Node.js com vitrine, carrinho, Mercado Pago (Pix com desconto, c
 - **🧵 Insumos:** filamentos, argolas, sacos, embalagens etc., com estoque em gramas, unidades ou metros e um aviso de mínimo.
   - Os insumos gastos em cada peça saem do estoque quando o cartão chega em **Pronto** e voltam se ele sair de lá.
   - Os que estão abaixo do mínimo aparecem no Resumo.
+  - **Custo:** filamento em R$ **por kg**; os outros insumos por unidade ou por metro.
+    Com o custo preenchido, a peça mostra o custo do material por peça e no total (gramas × R$/kg + outros insumos).
 - **🖨️ Impressoras:** cadastro e o que cada uma está imprimindo agora (Livre / Imprimindo / Parada).
 - **📥 Importar planilha:** cole o link da planilha "Peças para Imprimir" do Google. Ela precisa estar compartilhada com "qualquer pessoa com o link".
   - Cada seção vira uma categoria.

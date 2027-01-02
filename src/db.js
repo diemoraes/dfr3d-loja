@@ -253,6 +253,7 @@ CREATE TABLE IF NOT EXISTS insumos (
   unidade        TEXT NOT NULL DEFAULT 'un',      -- g | un | m
   estoque        INTEGER NOT NULL DEFAULT 0,
   estoque_minimo INTEGER DEFAULT 0,
+  custo_cents    INTEGER,                         -- por kg (unidade g), por unidade (un) ou por metro (m)
   observacoes    TEXT DEFAULT '',
   ativo          INTEGER DEFAULT 1,
   criado_em      TEXT DEFAULT (datetime('now','localtime'))
@@ -318,6 +319,7 @@ adicionarColuna('pedidos', 'vendedor_id', 'INTEGER');                   // quem 
 adicionarColuna('producao_cartoes', 'filamentos', "TEXT DEFAULT '[]'");
 adicionarColuna('producao_cartoes', 'ams', 'INTEGER DEFAULT 0');
 adicionarColuna('producao_cartoes', 'tempo_min', 'INTEGER');
+adicionarColuna('insumos', 'custo_cents', 'INTEGER');
 if (!ehMysql) db.exec('CREATE INDEX IF NOT EXISTS idx_pedidos_cliente ON pedidos(cliente_id); CREATE INDEX IF NOT EXISTS idx_pedidos_email ON pedidos(cliente_email);');
 
 // ml_item_id era VARCHAR(40) (1 código MLB); agora guarda vários, separados por vírgula, quando
@@ -342,6 +344,7 @@ if (ehMysql) {
   adicionarColunaMysql('producao_cartoes', 'filamentos', 'TEXT');
   adicionarColunaMysql('producao_cartoes', 'ams', 'TINYINT DEFAULT 0');
   adicionarColunaMysql('producao_cartoes', 'tempo_min', 'INT NULL');
+  adicionarColunaMysql('insumos', 'custo_cents', 'INT NULL');
 }
 
 // ---------- Primeira vez no MySQL: copia os dados do SQLite antigo (se existir) ----------

@@ -20,6 +20,9 @@ window.Producao = (() => {
   const recarregar = () => abrir(ctx).catch((e) => ctx.toast(e.message));
   const nomeImpressora = (id) => dados.impressoras.find((i) => i.id === id)?.nome || '';
   const nomeInsumo = (i) => `${i.nome}${i.cor ? ` · ${i.cor}` : ''}`;
+  const porUnidade = (u) => ({ g: 'por kg', m: 'por metro' }[u] || 'por unidade');
+  /** Custo (centavos) de `quantidade` na unidade do insumo; o custo do filamento é por kg. */
+  const custoDe = (insumo, quantidade) => (insumo?.custo_cents == null ? null : insumo.custo_cents * quantidade / (insumo.unidade === 'g' ? 1000 : 1));
 
   // ---------- Quadro ----------
   function visivel(c) {
@@ -215,9 +218,23 @@ window.Producao = (() => {
       const qtd = Math.max(1, Number($('#c-qtd').value) || 1);
       const g = linhasFil().reduce((s, l) => s + (Number(l.querySelector('[name=fg]').value) || 0), 0);
       const t = lerTempo($('#c-tempo').value);
-      $('#resumo-fil').textContent = [g && `${g} g por peça`, g && qtd > 1 && `${g * qtd} g no total`, Number.isFinite(t) && t && qtd > 1 && `tempo total ${tempoTexto(t * qtd)}`].filter(Boolean).join(' · ');
+      // Custo do material por peça: filamentos do estoque (gramas × R$/kg) + outros insumos (total ÷ quantidade)
+      const insumo = (id) => dados.insumos.find((x) => x.id === Number(id));
+      let custo = 0, semCusto = false;
+      for (const l of linhasFil()) {
+        const gr = Number(l.querySelector('[name=fg]').value) || 0;
+        if (!gr) continue;
+        const v = custoDe(insumo(l.querySelector('[name=fins]').value), gr);
+        if (v == null) semCusto = true; else custo += v;
+      }
+      for (const l of document.querySelectorAll('.insumo-cartao')) {
+        const v = custoDe(insumo(l.querySelector('[name=ins]').value), Number(l.querySelector('[name=qtd]').value) || 0);
+        if (v != null) custo += v / qtd;
+      }
+      $('#resumo-fil').textContent = [g && `${g} g por peça`, g && qtd > 1 && `${g * qtd} g no total`, Number.isFinite(t) && t && qtd > 1 && `tempo total ${tempoTexto(t * qtd)}`,
+        custo > 0 && `material ≈ ${ctx.brl(Math.round(custo))} por peça${qtd > 1 ? ` (${ctx.brl(Math.round(custo * qtd))} no total)` : ''}${semCusto ? ' — falta o custo de alguma cor' : ''}`].filter(Boolean).join(' · ');
     };
-    $('#form-cartao').addEventListener('input', resumir); resumir();
+    $('#form-cartao').addEventListener('input', resumir); $('#form-cartao').addEventListener('change', resumir); resumir();
 
     $('#c-ams').onchange = (e) => {
       $('#add-fil').hidden = !e.target.checked;
@@ -309,12 +326,13 @@ window.Producao = (() => {
   function insumos(el, esc) {
     el.innerHTML = `<div class="cabecalho" style="margin-bottom:1rem"><span class="suave">Filamentos, argolas, sacos, embalagens e tudo que a produção gasta.</span>
         <button class="btn pequeno" id="novo-insumo"><span>+ Novo insumo</span></button></div>
-      ${dados.insumos.length ? `<div class="tabela-wrap"><table><thead><tr><th>Insumo</th><th>Tipo</th><th>Estoque</th><th>Mínimo</th></tr></thead><tbody>
+      ${dados.insumos.length ? `<div class="tabela-wrap"><table><thead><tr><th>Insumo</th><th>Tipo</th><th>Estoque</th><th>Mínimo</th><th>Custo</th></tr></thead><tbody>
         ${dados.insumos.map((i) => `<tr data-insumo="${i.id}" ${i.ativo ? '' : 'style="opacity:.5"'}>
           <td><strong>${esc(i.nome)}</strong>${i.cor ? ` <span class="suave">· ${esc(i.cor)}</span>` : ''}${i.observacoes ? `<div class="suave" style="font-size:.8rem">${esc(i.observacoes)}</div>` : ''}</td>
           <td>${esc(dados.tipos[i.tipo] || i.tipo)}</td>
           <td><strong ${i.estoque <= i.estoque_minimo ? 'class="vermelho"' : ''}>${i.estoque.toLocaleString('pt-BR')} ${esc(i.unidade)}</strong>${i.estoque <= i.estoque_minimo ? ' ⚠️' : ''}</td>
-          <td>${i.estoque_minimo.toLocaleString('pt-BR')} ${esc(i.unidade)}</td></tr>`).join('')}
+          <td>${i.estoque_minimo.toLocaleString('pt-BR')} ${esc(i.unidade)}</td>
+          <td>${i.custo_cents == null ? '<span class="suave">—</span>' : `${ctx.brl(i.custo_cents)} <span class="suave">${porUnidade(i.unidade)}</span>`}</td></tr>`).join('')}
       </tbody></table></div>` : '<div class="caixa vazio"><p class="suave">Nenhum insumo cadastrado ainda.</p></div>'}`;
     el.querySelector('#novo-insumo').onclick = () => editarInsumo({});
     el.querySelectorAll('[data-insumo]').forEach((tr) => tr.onclick = () => editarInsumo(dados.insumos.find((i) => i.id === Number(tr.dataset.insumo))));
@@ -337,15 +355,18 @@ window.Producao = (() => {
           <div class="campo"><label for="i-ent">Entrada (+)</label><input id="i-ent" type="number" min="0" placeholder="Ex.: 1000"></div>
           <div class="campo"><label for="i-min">Avisar abaixo de</label><input id="i-min" type="number" min="0" value="${i.estoque_minimo}"></div>
         </div>
+        <div class="campo"><label for="i-custo">Custo (R$) <span class="suave" id="i-custo-un">${porUnidade(i.unidade)}</span></label><input id="i-custo" inputmode="decimal" value="${reaisTexto(i.custo_cents)}" placeholder="Ex.: 120,00"></div>
         <div class="campo"><label for="i-obs">Observações</label><input id="i-obs" value="${esc(i.observacoes)}" placeholder="Marca, fornecedor, material…"></div>
         <label class="toggle"><input type="checkbox" id="i-ativo" ${i.ativo ? 'checked' : ''}> Em uso</label>
         <div class="acoes-gaveta"><button class="btn"><span>${novo ? 'Criar' : 'Salvar'}</span></button>
           ${novo ? '' : '<button type="button" class="link-btn" id="excluir-insumo" style="margin-left:auto">Excluir</button>'}</div>
       </form>`);
     const $ = (s) => document.querySelector(s);
+    $('#i-uni').onchange = (e) => { $('#i-custo-un').textContent = porUnidade(e.target.value); };
+    $('#i-tipo').onchange = (e) => { if (e.target.value === 'filamento') { $('#i-uni').value = 'g'; $('#i-custo-un').textContent = porUnidade('g'); } };
     $('#form-insumo').onsubmit = async (e) => {
       e.preventDefault();
-      const corpo = { nome: $('#i-nome').value, tipo: $('#i-tipo').value, cor: $('#i-cor').value, unidade: $('#i-uni').value,
+      const corpo = { custo: $('#i-custo').value, nome: $('#i-nome').value, tipo: $('#i-tipo').value, cor: $('#i-cor').value, unidade: $('#i-uni').value,
         estoque: Number($('#i-est').value || 0) + Number($('#i-ent').value || 0), estoque_minimo: $('#i-min').value, observacoes: $('#i-obs').value, ativo: $('#i-ativo').checked };
       try { await ctx.api(novo ? '/api/admin/producao/insumos' : '/api/admin/producao/insumos/' + i.id, { method: novo ? 'POST' : 'PUT', body: corpo }); ctx.fecharGaveta(); recarregar(); }
       catch (err) { ctx.toast(err.message); }

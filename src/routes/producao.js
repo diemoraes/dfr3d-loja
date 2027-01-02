@@ -307,17 +307,18 @@ export function rotasProducao(r) {
     exigir(UNIDADES[b.unidade], 'Unidade inválida.');
     const estoque = Math.round(Number(b.estoque) || 0), minimo = Math.max(0, Math.round(Number(b.estoque_minimo) || 0));
     exigir(Math.abs(estoque) <= 100_000_000, 'Estoque inválido.');
-    return [nome, b.tipo, limpar(b.cor, 60), b.unidade, estoque, minimo, limpar(b.observacoes, 1000), b.ativo === false ? 0 : 1];
+    // Custo: por kg quando a unidade é grama (filamento); senão por unidade ou por metro
+    return [nome, b.tipo, limpar(b.cor, 60), b.unidade, estoque, minimo, centavosOuNulo(b.custo, 'Custo'), limpar(b.observacoes, 1000), b.ativo === false ? 0 : 1];
   };
   r.post('/api/admin/producao/insumos', async (req, res) => {
     exigirAdmin(req);
-    db.prepare('INSERT INTO insumos (nome, tipo, cor, unidade, estoque, estoque_minimo, observacoes, ativo) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(...dadosInsumo(await readJson(req)));
+    db.prepare('INSERT INTO insumos (nome, tipo, cor, unidade, estoque, estoque_minimo, custo_cents, observacoes, ativo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(...dadosInsumo(await readJson(req)));
     sendJson(res, 201, { ok: true });
   });
   r.put('/api/admin/producao/insumos/:id', async (req, res, { params }) => {
     exigirAdmin(req);
     const i = buscar('insumos', params.id, 'Insumo');
-    db.prepare('UPDATE insumos SET nome = ?, tipo = ?, cor = ?, unidade = ?, estoque = ?, estoque_minimo = ?, observacoes = ?, ativo = ? WHERE id = ?').run(...dadosInsumo(await readJson(req)), i.id);
+    db.prepare('UPDATE insumos SET nome = ?, tipo = ?, cor = ?, unidade = ?, estoque = ?, estoque_minimo = ?, custo_cents = ?, observacoes = ?, ativo = ? WHERE id = ?').run(...dadosInsumo(await readJson(req)), i.id);
     sendJson(res, 200, { ok: true });
   });
   r.delete('/api/admin/producao/insumos/:id', (req, res, { params }) => {

@@ -226,6 +226,7 @@ export const TABELAS_MYSQL = [
     unidade VARCHAR(10) NOT NULL DEFAULT 'un',
     estoque INT NOT NULL DEFAULT 0,
     estoque_minimo INT DEFAULT 0,
+    custo_cents INT NULL,
     observacoes TEXT,
     ativo TINYINT DEFAULT 1,
     criado_em ${AGORA}
