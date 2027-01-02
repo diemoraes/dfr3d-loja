@@ -47,7 +47,7 @@ function dadosProduto(b) {
   exigir(persCampos.length <= 6, 'No máximo 6 campos de personalização por produto.');
   exigir(new Set(persCampos.map((c) => c.rotulo)).size === persCampos.length, 'Há campos de personalização com o mesmo rótulo.');
   const revenda = b.preco_revenda === undefined || b.preco_revenda === null || String(b.preco_revenda).trim() === '' ? null : reais(b.preco_revenda);
-  exigir(revenda === null || (Number.isFinite(revenda) && revenda > 0), 'Preço para revendedora inválido.');
+  exigir(revenda === null || (Number.isFinite(revenda) && revenda > 0), 'Preço de revenda inválido.');
   const tiktokId = limpar(b.tiktok_item_id, 30).trim();
   exigir(!tiktokId || /^\d+$/.test(tiktokId), 'Código do produto no TikTok Shop inválido (só números).');
   return {

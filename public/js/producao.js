@@ -33,7 +33,8 @@ window.Producao = (() => {
     return `<article class="cartao-prod" draggable="true" data-cartao="${c.id}" ${visivel(c) ? '' : 'hidden'}>
       <div class="titulo">${esc(c.titulo)}</div>
       <div class="etiquetas-prod">
-        ${c.quantidade > 1 ? `<span>${c.quantidade}×</span>` : ''}${c.cor ? `<span>🎨 ${esc(c.cor)}</span>` : ''}
+        ${c.quantidade > 1 ? `<span>${c.quantidade}×</span>` : ''}${c.cor ? `<span>🎨 ${esc(c.cor)}</span>` : ''}${c.ams ? '<span>AMS</span>' : ''}
+        ${c.tempo_min ? `<span>⏱ ${tempoTexto(c.tempo_min * c.quantidade)}</span>` : ''}${c.filamentos.some((f) => f.gramas) ? `<span>⚖ ${c.filamentos.reduce((s, f) => s + (f.gramas || 0), 0) * c.quantidade} g</span>` : ''}
         ${imp ? `<span class="imp">🖨️ ${esc(imp)}</span>` : ''}${c.pedido_codigo ? `<span class="ped">🧾 ${esc(c.pedido_codigo)}</span>` : ''}
         ${c.categoria ? `<span class="suave">${esc(c.categoria)}</span>` : ''}</div></article>`;
   }
@@ -89,12 +90,31 @@ window.Producao = (() => {
       lista.addEventListener('drop', async (e) => {
         e.preventDefault();
         const coluna = lista.dataset.lista;
+        const solto = dados.cartoes.find((c) => c.id === Number(arrastando?.dataset.cartao));
         const ids = [...lista.querySelectorAll('[data-cartao]')].map((n) => Number(n.dataset.cartao));
         try { await ctx.api('/api/admin/producao/mover', { method: 'POST', body: { coluna, ids } }); }
         catch (err) { ctx.toast(err.message); }
-        recarregar();
+        await recarregar();
+        // Foi para "Imprimindo" sem impressora: pergunta onde está imprimindo
+        if (coluna === 'imprimindo' && solto && !solto.impressora_id) escolherImpressora(dados.cartoes.find((c) => c.id === solto.id));
       });
     });
+  }
+
+  function escolherImpressora(c) {
+    if (!c) return;
+    const { esc } = ctx;
+    const ativas = dados.impressoras.filter((i) => i.ativo);
+    ctx.abrirGaveta(`<span class="etiqueta">Imprimindo</span><h2>${esc(c.titulo)}</h2>
+      <p>Em qual impressora esta peça está sendo impressa?</p>
+      ${ativas.length ? `<div class="cards-resumo">${ativas.map((i) => `<button type="button" class="caixa" data-escolher="${i.id}"><strong>🖨️ ${esc(i.nome)}</strong>
+          <div class="suave" style="font-size:.85rem">${dados.cartoes.some((x) => x.impressora_id === i.id && x.coluna === 'imprimindo') ? 'Já imprimindo outra peça' : 'Livre'}</div></button>`).join('')}</div>`
+        : '<p class="ajuda">Nenhuma impressora cadastrada. Cadastre em 🖨️ Impressoras.</p>'}`);
+    document.querySelector('#gaveta-conteudo').onclick = async (e) => {
+      const b = e.target.closest('[data-escolher]'); if (!b) return;
+      try { await ctx.api('/api/admin/producao/cartoes/' + c.id, { method: 'PUT', body: { impressora_id: Number(b.dataset.escolher) } }); ctx.fecharGaveta(); ctx.toast('Impressora definida.'); recarregar(); }
+      catch (err) { ctx.toast(err.message); }
+    };
   }
 
   function linhaInsumo(i = {}, esc) {
@@ -104,32 +124,84 @@ window.Producao = (() => {
       <div><button type="button" class="link-btn" data-rm-ins>remover</button></div></div>`;
   }
 
+  // Tempo: "2h30", "2h 30m", "2:30", "2,5" (horas) ou "150m" → minutos
+  function lerTempo(t) {
+    t = String(t || '').trim().toLowerCase().replace(/\s+/g, '');
+    if (!t) return '';
+    let m = /^(\d+)(?:h|:)(\d{1,2})?m?(?:in)?$/.exec(t);
+    if (m) return Number(m[1]) * 60 + Number(m[2] || 0);
+    m = /^(\d+)m(?:in)?$/.exec(t);
+    if (m) return Number(m[1]);
+    const h = Number(t.replace(',', '.').replace(/h$/, ''));
+    return Number.isFinite(h) && h >= 0 ? Math.round(h * 60) : NaN;
+  }
+  const tempoTexto = (min) => (min === null || min === undefined || min === '' ? '' : `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}`);
+
+  const filamentosDoEstoque = () => dados.insumos.filter((x) => x.tipo === 'filamento');
+  function linhaFilamento(f = {}, esc) {
+    return `<div class="linha-campos filamento-cartao" style="--cols:4;align-items:end">
+      <div class="campo" style="margin:0"><input name="fcor" list="cores-prod" value="${esc(f.cor || '')}" placeholder="Cor"></div>
+      <div class="campo" style="margin:0"><input name="fg" type="number" min="0" step="1" value="${f.gramas || ''}" placeholder="Gramas por peça"></div>
+      <div class="campo" style="margin:0"><select name="fins" title="Filamento do estoque (desconta as gramas em Pronto)"><option value="">Sem baixa no estoque</option>
+        ${filamentosDoEstoque().filter((x) => x.ativo || x.id === f.insumo_id).map((x) => `<option value="${x.id}" ${x.id === f.insumo_id ? 'selected' : ''}>${esc(nomeInsumo(x))}</option>`).join('')}</select></div>
+      <div><button type="button" class="link-btn" data-rm-fil>remover</button></div></div>`;
+  }
+
+  /** Sugestões para o autocompletar: peças do quadro + produtos da loja; cores e categorias já usadas. */
+  function sugestoes() {
+    const unicos = (lista) => [...new Set(lista.map((x) => String(x || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    const cores = [];
+    for (const c of dados.cartoes) { cores.push(...c.filamentos.map((f) => f.cor)); cores.push(...String(c.cor || '').split(/\s+e\s+|,|\//)); }
+    for (const i of dados.insumos) cores.push(i.cor);
+    for (const p of dados.produtos) cores.push(...String(p.cores || '').split(','));
+    return {
+      pecas: unicos([...dados.cartoes.map((c) => c.titulo), ...dados.produtos.map((p) => p.nome)]),
+      cores: unicos(cores),
+      categorias: unicos([...dados.cartoes.map((c) => c.categoria), ...dados.produtos.map((p) => p.categoria)]),
+    };
+  }
+
   function editarCartao(c) {
     const { esc } = ctx;
     const novo = !c.id;
-    c = { titulo: '', quantidade: 1, cor: '', categoria: '', link: '', observacoes: '', pedido_codigo: '', impressora_id: null, insumos: [], repasse_cents: null, revenda_cents: null, ...c };
-    const categorias = [...new Set(dados.cartoes.map((x) => x.categoria).filter(Boolean))];
+    c = { titulo: '', quantidade: 1, cor: '', categoria: '', link: '', observacoes: '', pedido_codigo: '', impressora_id: null, insumos: [], filamentos: [], ams: false, tempo_min: null, repasse_cents: null, revenda_cents: null, ...c };
+    // Peça importada só com o texto da cor ("Rosa e Preto"): vira um filamento por cor
+    let filamentos = c.filamentos;
+    if (!filamentos.length && c.cor) filamentos = c.cor.split(/\s+e\s+|,|\//).map((cor) => ({ cor: cor.trim() })).filter((f) => f.cor);
+    const ams = c.ams || filamentos.length > 1;
+    const sug = sugestoes();
+    const opcoes = (lista) => lista.map((x) => `<option value="${esc(x)}">`).join('');
     ctx.abrirGaveta(`<span class="etiqueta">${novo ? 'Nova peça' : 'Peça'}</span><h2>${esc(c.titulo || 'Nova peça')}</h2>
-      <form id="form-cartao">
-        <div class="campo"><label for="c-titulo">Peça</label><input id="c-titulo" value="${esc(c.titulo)}" required></div>
+      <form id="form-cartao" autocomplete="off">
+        <datalist id="pecas-prod">${opcoes(sug.pecas)}</datalist><datalist id="cores-prod">${opcoes(sug.cores)}</datalist><datalist id="cats-prod">${opcoes(sug.categorias)}</datalist>
+        <div class="campo"><label for="c-titulo">Peça</label><input id="c-titulo" value="${esc(c.titulo)}" list="pecas-prod" required placeholder="Comece a digitar…">
+          <div class="ajuda" id="ajuda-titulo"></div></div>
         <div class="linha-campos" style="--cols:3">
           <div class="campo"><label for="c-coluna">Etapa</label><select id="c-coluna">${Object.entries(dados.colunas).map(([k, v]) => `<option value="${k}" ${k === c.coluna ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
           <div class="campo"><label for="c-imp">Impressora</label><select id="c-imp"><option value="">—</option>${dados.impressoras.filter((i) => i.ativo || i.id === c.impressora_id).map((i) => `<option value="${i.id}" ${i.id === c.impressora_id ? 'selected' : ''}>${esc(i.nome)}</option>`).join('')}</select></div>
           <div class="campo"><label for="c-qtd">Quantidade</label><input id="c-qtd" type="number" min="1" value="${c.quantidade}"></div>
         </div>
         <div class="linha-campos">
-          <div class="campo"><label for="c-cor">Cor impressa</label><input id="c-cor" value="${esc(c.cor)}"></div>
-          <div class="campo"><label for="c-cat">Categoria</label><input id="c-cat" value="${esc(c.categoria)}" list="cats-prod"><datalist id="cats-prod">${categorias.map((x) => `<option>${esc(x)}`).join('')}</datalist></div>
+          <div class="campo"><label for="c-cat">Categoria</label><input id="c-cat" value="${esc(c.categoria)}" list="cats-prod"></div>
+          <div class="campo"><label for="c-tempo">Tempo de impressão por peça</label><input id="c-tempo" value="${tempoTexto(c.tempo_min)}" placeholder="Ex.: 2h30 ou 2,5"></div>
+        </div>
+        <div class="caixa" style="padding:1rem;margin-bottom:1rem">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
+            <strong>Filamento</strong><label class="toggle"><input type="checkbox" id="c-ams" ${ams ? 'checked' : ''}> AMS (várias cores)</label></div>
+          <div class="ajuda" style="margin:.3rem 0 .6rem">Cor e gramas <b>por peça</b> (o fatiador mostra). Escolhendo o filamento do estoque, as gramas × quantidade saem do estoque em Pronto.</div>
+          <div id="filamentos-cartao">${(filamentos.length ? filamentos : [{}]).map((f) => linhaFilamento(f, esc)).join('')}</div>
+          <button type="button" class="link-btn" id="add-fil" ${ams ? '' : 'hidden'}>+ adicionar cor</button>
+          <div class="ajuda" id="resumo-fil"></div>
         </div>
         <div class="campo"><label for="c-link">Link do modelo <span class="suave">(MakerWorld, Printables…)</span></label>
           <div class="copiar"><input id="c-link" value="${esc(c.link)}" placeholder="https://">${c.link ? `<a class="btn pequeno contorno" href="${esc(c.link)}" target="_blank" rel="noopener"><span>Abrir ↗</span></a>` : ''}</div></div>
         <div class="linha-campos" style="--cols:3">
           <div class="campo"><label for="c-rep">Repasse DFR (R$)</label><input id="c-rep" inputmode="decimal" value="${reaisTexto(c.repasse_cents)}"></div>
-          <div class="campo"><label for="c-rev">Revenda Kelly (R$)</label><input id="c-rev" inputmode="decimal" value="${reaisTexto(c.revenda_cents)}"></div>
+          <div class="campo"><label for="c-rev">Revenda (R$)</label><input id="c-rev" inputmode="decimal" value="${reaisTexto(c.revenda_cents)}"></div>
           <div class="campo"><label for="c-ped">Pedido</label><input id="c-ped" value="${esc(c.pedido_codigo)}" placeholder="DFR-… / REV-…"></div>
         </div>
         <div class="campo"><label for="c-obs">Observações</label><textarea id="c-obs" style="min-height:70px">${esc(c.observacoes)}</textarea></div>
-        <label>Insumos gastos nesta peça <span class="suave">(total para a quantidade; sai do estoque em Pronto)</span></label>
+        <label>Outros insumos <span class="suave">(argolas, sacos… total para a quantidade; sai do estoque em Pronto)</span></label>
         <div id="insumos-cartao">${c.insumos.map((i) => linhaInsumo(i, esc)).join('')}</div>
         ${dados.insumos.length ? '<button type="button" class="link-btn" id="add-ins">+ adicionar insumo</button>' : '<p class="ajuda">Cadastre os insumos na aba 🧵 Insumos para controlar o gasto.</p>'}
         ${c.insumos_baixados ? '<p class="ajuda">✔ Os insumos desta peça já foram descontados do estoque.</p>' : ''}
@@ -137,13 +209,69 @@ window.Producao = (() => {
           ${novo ? '' : '<button type="button" class="link-btn" id="excluir-cartao" style="margin-left:auto">Excluir peça</button>'}</div>
       </form>`);
     const $ = (s) => document.querySelector(s);
+    const linhasFil = () => [...document.querySelectorAll('.filamento-cartao')];
+
+    const resumir = () => {
+      const qtd = Math.max(1, Number($('#c-qtd').value) || 1);
+      const g = linhasFil().reduce((s, l) => s + (Number(l.querySelector('[name=fg]').value) || 0), 0);
+      const t = lerTempo($('#c-tempo').value);
+      $('#resumo-fil').textContent = [g && `${g} g por peça`, g && qtd > 1 && `${g * qtd} g no total`, Number.isFinite(t) && t && qtd > 1 && `tempo total ${tempoTexto(t * qtd)}`].filter(Boolean).join(' · ');
+    };
+    $('#form-cartao').addEventListener('input', resumir); resumir();
+
+    $('#c-ams').onchange = (e) => {
+      $('#add-fil').hidden = !e.target.checked;
+      if (!e.target.checked) linhasFil().slice(1).forEach((l) => l.remove()); // sem AMS: uma cor só
+      resumir();
+    };
+    $('#add-fil').onclick = () => { if (linhasFil().length >= 16) return ctx.toast('No máximo 16 cores.'); $('#filamentos-cartao').insertAdjacentHTML('beforeend', linhaFilamento({}, esc)); };
+    $('#filamentos-cartao').onclick = (e) => {
+      const b = e.target.closest('[data-rm-fil]'); if (!b) return;
+      if (linhasFil().length > 1) b.closest('.filamento-cartao').remove(); else b.closest('.filamento-cartao').querySelectorAll('input, select').forEach((x) => { x.value = ''; });
+      resumir();
+    };
+    // Filamento do estoque escolhido: preenche a cor se estiver vazia
+    $('#filamentos-cartao').onchange = (e) => {
+      if (e.target.name !== 'fins' || !e.target.value) return;
+      const ins = dados.insumos.find((x) => x.id === Number(e.target.value));
+      const cor = e.target.closest('.filamento-cartao').querySelector('[name=fcor]');
+      if (ins && !cor.value) cor.value = ins.cor || ins.nome;
+    };
+
+    // Autocompletar da peça: escolhendo uma que já existe, copia os dados que estiverem vazios
+    $('#c-titulo').addEventListener('change', () => {
+      const nome = $('#c-titulo').value.trim().toLowerCase();
+      if (!nome) return;
+      const igual = dados.cartoes.filter((x) => x.id !== c.id && x.titulo.toLowerCase() === nome).sort((a, b) => b.id - a.id)[0];
+      const produto = dados.produtos.find((p) => p.nome.toLowerCase() === nome);
+      if (!igual && !produto) { $('#ajuda-titulo').textContent = ''; return; }
+      const vazio = (sel) => !$(sel).value.trim();
+      const por = (sel, v) => { if (v && vazio(sel)) $(sel).value = v; };
+      por('#c-cat', igual?.categoria || produto?.categoria);
+      if (igual) {
+        por('#c-link', igual.link); por('#c-tempo', tempoTexto(igual.tempo_min)); por('#c-rep', reaisTexto(igual.repasse_cents)); por('#c-rev', reaisTexto(igual.revenda_cents));
+        const semFilamento = linhasFil().every((l) => !l.querySelector('[name=fcor]').value && !l.querySelector('[name=fg]').value);
+        const fil = igual.filamentos.length ? igual.filamentos : String(igual.cor || '').split(/\s+e\s+|,|\//).map((cor) => ({ cor: cor.trim() })).filter((f) => f.cor);
+        if (semFilamento && fil.length) {
+          $('#filamentos-cartao').innerHTML = fil.map((f) => linhaFilamento(f, esc)).join('');
+          $('#c-ams').checked = igual.ams || fil.length > 1; $('#add-fil').hidden = !$('#c-ams').checked;
+        }
+      }
+      $('#ajuda-titulo').textContent = igual ? '✔ Dados copiados da última vez que esta peça foi feita (só os campos vazios).' : '✔ Produto da loja: categoria preenchida.';
+      resumir();
+    });
+
     $('#add-ins')?.addEventListener('click', () => $('#insumos-cartao').insertAdjacentHTML('beforeend', linhaInsumo({}, esc)));
     $('#insumos-cartao').onclick = (e) => { const b = e.target.closest('[data-rm-ins]'); if (b) b.closest('.insumo-cartao').remove(); };
     $('#form-cartao').onsubmit = async (e) => {
       e.preventDefault();
+      const tempo = lerTempo($('#c-tempo').value);
+      if (Number.isNaN(tempo)) return ctx.toast('Tempo inválido. Use, por exemplo, 2h30, 2:30 ou 2,5.');
+      if ($('#c-coluna').value === 'imprimindo' && !$('#c-imp').value) return ctx.toast('Escolha em qual impressora a peça está imprimindo.');
       const corpo = { titulo: $('#c-titulo').value, coluna: $('#c-coluna').value, impressora_id: $('#c-imp').value || null, quantidade: $('#c-qtd').value,
-        cor: $('#c-cor').value, categoria: $('#c-cat').value, link: $('#c-link').value.trim(), repasse: $('#c-rep').value, revenda: $('#c-rev').value,
-        pedido_codigo: $('#c-ped').value, observacoes: $('#c-obs').value,
+        categoria: $('#c-cat').value, link: $('#c-link').value.trim(), repasse: $('#c-rep').value, revenda: $('#c-rev').value,
+        pedido_codigo: $('#c-ped').value, observacoes: $('#c-obs').value, tempo_min: tempo, ams: $('#c-ams').checked, cor: '',
+        filamentos: linhasFil().map((l) => ({ cor: l.querySelector('[name=fcor]').value.trim(), gramas: l.querySelector('[name=fg]').value, insumo_id: l.querySelector('[name=fins]').value || null })),
         insumos: [...document.querySelectorAll('.insumo-cartao')].map((l) => ({ insumo_id: l.querySelector('[name=ins]').value, quantidade: l.querySelector('[name=qtd]').value })) };
       try {
         await ctx.api(novo ? '/api/admin/producao/cartoes' : '/api/admin/producao/cartoes/' + c.id, { method: novo ? 'POST' : 'PUT', body: corpo });
@@ -240,7 +368,13 @@ window.Producao = (() => {
           <div class="suave" style="font-size:.85rem">${esc([i.modelo, i.local].filter(Boolean).join(' · '))}</div>
           <div style="margin-top:.6rem;font-size:.9rem">${agora.length ? agora.map((c) => `▶ ${esc(c.titulo)}${c.quantidade > 1 ? ` (${c.quantidade}×)` : ''}`).join('<br>') : '<span class="suave">Nada imprimindo</span>'}</div>
           <div class="suave" style="font-size:.8rem;margin-top:.5rem">Na fila: ${da(i.id, 'fila').length} · Prontas: ${da(i.id, 'pronto').length}</div></button>`;
-      }).join('')}</div>` : '<div class="caixa vazio"><p class="suave">Nenhuma impressora cadastrada. Elas também são criadas ao importar a planilha.</p></div>'}`;
+      }).join('')}</div>` : '<div class="caixa vazio"><p class="suave">Nenhuma impressora cadastrada. Elas também são criadas ao importar a planilha.</p></div>'}
+      ${(() => {
+        const soltas = dados.cartoes.filter((c) => c.coluna === 'imprimindo' && !c.impressora_id);
+        return soltas.length ? `<div class="caixa aviso" style="margin-top:1rem"><strong>⚠️ Imprimindo sem impressora definida</strong> <span class="suave">(toque para escolher)</span>
+          ${soltas.map((c) => `<div><button type="button" class="link-btn" data-solta="${c.id}">▶ ${esc(c.titulo)}</button></div>`).join('')}</div>` : '';
+      })()}`;
+    el.querySelectorAll('[data-solta]').forEach((b) => b.onclick = () => escolherImpressora(dados.cartoes.find((c) => c.id === Number(b.dataset.solta))));
     el.querySelector('#nova-imp').onclick = () => editarImpressora({});
     el.querySelectorAll('[data-imp]').forEach((b) => b.onclick = () => editarImpressora(dados.impressoras.find((i) => i.id === Number(b.dataset.imp))));
   }

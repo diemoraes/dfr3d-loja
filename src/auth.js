@@ -1,5 +1,5 @@
 // Login do painel e do PDV: usuário + senha, cookie assinado com HMAC (sem sessão no servidor).
-// Papéis: 'socio' (painel completo) e 'vendedora' (PDV e encomendas de revenda em /vendas).
+// Papéis: 'socio' (painel completo) e 'vendedora' (acesso de revenda: PDV e encomendas em /vendas).
 import crypto from 'node:crypto';
 import { config } from './config.js';
 import { parseCookies, HttpError, limpar } from './http.js';
@@ -52,7 +52,7 @@ function senhaConfere(u, senha) {
 /** Muda quando a senha que vale para o usuário muda: derruba as sessões antigas. */
 const versaoSenha = (u) => lerSenha(u)?.sal || (u.papel === 'socio' ? senhaLegada()?.sal || 'env' : 'sem-senha');
 
-function validarNovaSenha(nova) {
+export function validarNovaSenha(nova) {
   nova = String(nova || '');
   if (nova.length < 10) throw new HttpError(400, 'A nova senha precisa ter pelo menos 10 caracteres.');
   if (!/[a-zA-Z]/.test(nova) || !/\d/.test(nova)) throw new HttpError(400, 'Use letras e números na nova senha.');

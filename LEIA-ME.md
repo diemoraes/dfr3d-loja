@@ -26,8 +26,13 @@ Loja virtual em Node.js com vitrine, carrinho, Mercado Pago (Pix com desconto, c
 
 ### Novo: controle de produção (painel → Produção)
 - **🗂️ Quadro** estilo Trello, com um cartão por peça. Arraste os cartões entre **Ideias → A imprimir → Imprimindo → Acabamento → Pronto**.
-  - Cada cartão tem impressora, quantidade, cor, categoria, link do modelo, repasse DFR, revenda Kelly, pedido de origem e observações.
+  - Cada cartão tem impressora, quantidade, cor, categoria, link do modelo, repasse DFR, revenda, pedido de origem e observações.
   - Dá para filtrar por impressora, categoria ou busca. No celular, troque a etapa dentro do cartão.
+  - **Autocompletar** em Peça, Cor e Categoria. Ao escolher uma peça já feita antes, os campos vazios são copiados dela (categoria, link, filamentos, tempo e valores).
+  - **Tempo de impressão** por peça (aceita "2h30", "2:30" ou "2,5"). O cartão mostra o tempo total.
+  - **Filamento:** cor e gramas por peça. Com **AMS** marcado, dá para colocar várias cores (até 16).
+    Escolhendo o filamento do estoque, as gramas × quantidade saem do estoque quando a peça chega em Pronto.
+  - Ao colocar uma peça em **Imprimindo**, é preciso dizer em qual impressora. Peças soltas nessa etapa aparecem com aviso em 🖨️ Impressoras.
 - **Enviar para a produção:** botão no pedido (loja ou PDV) e na encomenda de revenda. Ele cria um cartão em "A imprimir" para cada item.
 - **🧵 Insumos:** filamentos, argolas, sacos, embalagens etc., com estoque em gramas, unidades ou metros e um aviso de mínimo.
   - Os insumos gastos em cada peça saem do estoque quando o cartão chega em **Pronto** e voltam se ele sair de lá.
@@ -39,20 +44,21 @@ Loja virtual em Node.js com vitrine, carrinho, Mercado Pago (Pix com desconto, c
   - Importar de novo não duplica.
 
 ### Novo: usuários, PDV e encomendas de revenda (/vendas)
-- **Login com usuário e senha.** Usuários criados sozinhos: `diego` e `renato` (sócios) e `kelly` (vendedora).
+- **Login com usuário e senha.** Usuários criados sozinhos: `diego` e `renato` (sócios) e `kelly` (revenda).
   - Diego e Renato entram com a **senha antiga do painel** até definirem a própria em **Configurações → Sua senha**.
-  - A Kelly só entra depois que um sócio define a senha dela em **Configurações → Usuários**. Lá também dá para desativar um acesso.
-- **Sócios** usam o painel completo e o PDV. A **vendedora** entra em **/vendas** e não acessa o painel.
+  - Os acessos de revenda só entram depois que um sócio define a senha em **Configurações → Usuários**.
+  - Lá também dá para **criar novos acessos** (outras pessoas que revendem ou sócios) e desativar um acesso.
+- **Sócios** usam o painel completo e o PDV. Os acessos de **revenda** entram em **/vendas** e não acessam o painel.
 - **PDV (/vendas → PDV):** toque nos produtos, escolha a forma de pagamento (dinheiro, Pix, crédito ou débito) e finalize.
   - A venda baixa o estoque (e o do Mercado Livre) e aparece em **Pedidos** como "Entregue", com a marca "PDV" e quem vendeu.
   - Só os sócios dão desconto. Para cancelar uma venda, mude o pedido para "Cancelado": o estoque volta.
-  - **Venda feita pela vendedora:** vale o **preço de revenda** dela (é o que a loja recebe), e a venda entra no histórico dela como encomenda **Entregue**.
-    Ela só vê no PDV os produtos com preço de revenda. Se a venda for cancelada, essa encomenda vira "Recusada".
-- **Encomendas de revenda (/vendas → Minhas encomendas):** a vendedora escolhe os produtos pelo **preço de revenda** e envia.
-  - Ela acompanha o histórico com o status (Pendente, Em preparação, Entregue ou Recusada) e o recado da loja.
+  - **Venda feita por um acesso de revenda:** vale o **preço de revenda** (é o que a loja recebe), e a venda entra no histórico de quem vendeu como encomenda **Entregue**.
+    No PDV aparecem só os produtos com preço de revenda. Se a venda for cancelada, essa encomenda vira "Recusada".
+- **Encomendas de revenda (/vendas → Minhas encomendas):** quem revende escolhe os produtos pelo **preço de revenda** e envia.
+  - O histórico mostra com o status (Pendente, Em preparação, Entregue ou Recusada) e o recado da loja.
   - Os sócios recebem aviso por e-mail e no celular e mudam o status em **painel → Revenda**.
-- **Preço de revenda:** campo "Preço para a revendedora" na ficha do produto (ex.: loja R$ 60, revenda R$ 40).
-  - Produto sem esse preço não aparece para a vendedora encomendar.
+- **Preço de revenda:** campo "Preço de revenda" na ficha do produto (ex.: loja R$ 60, revenda R$ 40).
+  - Produto sem esse preço não aparece para a revenda.
   - Com opções de preço diferente, o valor vale para a opção mais barata e as outras seguem a mesma proporção.
   - A encomenda de revenda não mexe no estoque.
 

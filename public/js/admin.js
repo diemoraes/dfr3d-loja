@@ -253,8 +253,8 @@
     c.innerHTML = `
       <div class="cabecalho"><h1>Revenda</h1>
         <select id="filtro-rev" style="width:auto"><option value="">Todos os status</option>${Object.entries(statusNomes).map(([k, v]) => `<option value="${k}" ${k === filtroRevenda ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
-      <p class="ajuda" style="margin-top:-.8rem">Encomendas que a vendedora faz em /vendas, pelo preço de revenda (cadastrado na ficha de cada produto).</p>
-      ${lista.length ? `<div class="tabela-wrap"><table><thead><tr><th>Encomenda</th><th>Vendedora</th><th>Itens</th><th>Total (revenda)</th><th>Status</th></tr></thead><tbody>
+      <p class="ajuda" style="margin-top:-.8rem">Encomendas feitas em /vendas pelos acessos de revenda, pelo preço de revenda (cadastrado na ficha de cada produto).</p>
+      ${lista.length ? `<div class="tabela-wrap"><table><thead><tr><th>Encomenda</th><th>Revenda</th><th>Itens</th><th>Total (revenda)</th><th>Status</th></tr></thead><tbody>
         ${lista.map((r) => `<tr data-id="${r.id}">
           <td><strong>${esc(r.codigo)}</strong><div class="suave" style="font-size:.8rem">${data(r.criado_em)}</div></td>
           <td>${esc(r.vendedora)}</td><td>${qtd(r)} item(ns)</td><td><strong>${brl(r.total_cents)}</strong></td>
@@ -278,7 +278,7 @@
       ${r.observacoes ? `<dl class="dados" style="margin-top:1rem"><dt>Observações</dt><dd style="white-space:pre-line">${esc(r.observacoes)}</dd></dl>` : ''}
       <form id="form-revenda" style="margin-top:1.2rem">
         <div class="campo"><label for="rev-status">Status</label><select id="rev-status">${Object.entries(statusNomes).map(([k, v]) => `<option value="${k}" ${k === r.status ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
-        <div class="campo"><label for="rev-resposta">Recado para a vendedora <span class="suave">(ela vê no histórico)</span></label><textarea id="rev-resposta" style="min-height:70px" placeholder="Ex.: fica pronto na quinta; a cor azul acabou, mandamos preto.">${esc(r.resposta)}</textarea></div>
+        <div class="campo"><label for="rev-resposta">Recado <span class="suave">(aparece no histórico de quem fez a encomenda)</span></label><textarea id="rev-resposta" style="min-height:70px" placeholder="Ex.: fica pronto na quinta; a cor azul acabou, mandamos preto.">${esc(r.resposta)}</textarea></div>
         <div class="acoes-gaveta"><button class="btn"><span>Salvar</span></button>${botaoProducao(r.codigo)}</div>
       </form>`);
     $('#form-revenda').onsubmit = async (e) => {
@@ -448,7 +448,7 @@
           <div class="campo"><label for="p-cat">Categoria</label><input id="p-cat" value="${esc(p.categoria)}" placeholder="Ex.: Decoração" list="cats"></div>
           <div class="campo"><label for="p-prazo">Dias p/ produzir</label><input id="p-prazo" type="number" min="0" value="${p.prazo_dias}"></div>
         </div>
-        <div class="campo"><label for="p-revenda">Preço para a revendedora (R$) <span class="suave">(opcional — só quem tem preço aparece para a vendedora encomendar)</span></label><input id="p-revenda" inputmode="decimal" value="${reaisTexto(p.preco_revenda_cents)}" placeholder="Ex.: 40,00">
+        <div class="campo"><label for="p-revenda">Preço de revenda (R$) <span class="suave">(opcional — só produtos com esse preço aparecem para a revenda)</span></label><input id="p-revenda" inputmode="decimal" value="${reaisTexto(p.preco_revenda_cents)}" placeholder="Ex.: 40,00">
           <div class="ajuda">Com opções de preço diferente, vale para a opção mais barata e as outras seguem a mesma proporção.</div></div>
         <datalist id="cats">${menuCategorias.map((m) => `<option>${esc(m.nome)}`).join("")}</datalist>
         <div class="campo"><label for="p-desc">Descrição</label><textarea id="p-desc">${esc(p.descricao)}</textarea></div>
@@ -928,7 +928,7 @@
       </form>
       <div class="caixa secao-cfg" id="sec-usuarios">
         <h3 style="margin:0">👥 Usuários do painel e do PDV</h3>
-        <p class="ajuda" style="margin:.4rem 0 1rem">Sócios usam o painel completo e o PDV. A vendedora entra em <a href="/vendas">/vendas</a> (PDV e encomendas de revenda) e só consegue entrar depois que você definir a senha dela aqui.</p>
+        <p class="ajuda" style="margin:.4rem 0 1rem">Sócios usam o painel completo e o PDV. Os acessos de <b>revenda</b> entram em <a href="/vendas">/vendas</a> (PDV e encomendas pelo preço de revenda) e só conseguem entrar depois que você definir a senha aqui.</p>
         <div id="lista-usuarios"><p class="carregando">Carregando…</p></div>
       </div>`;
 
@@ -983,13 +983,27 @@
     async function carregarUsuarios() {
       const lista = await api('/api/admin/usuarios');
       $('#lista-usuarios').innerHTML = lista.map((u) => `<form class="linha-campos" data-usuario="${u.id}" style="--cols:4;align-items:end;border-top:1px solid var(--linha);padding-top:.8rem">
-          <div class="campo"><strong>${esc(u.nome)}</strong> <span class="suave">· ${u.papel === 'socio' ? 'Sócio' : 'Vendedora'}</span>
+          <div class="campo"><strong>${esc(u.nome)}</strong> <span class="suave">· ${u.papel === 'socio' ? 'Sócio' : 'Revenda'}</span>
             <div class="ajuda">Usuário <code>${esc(u.usuario)}</code> · ${u.senha_definida_em ? `senha definida em ${new Date(u.senha_definida_em).toLocaleString('pt-BR')}` : u.papel === 'socio' ? 'usa a senha antiga do painel' : '<b>sem senha (não consegue entrar)</b>'}</div></div>
           <div class="campo"><input name="senha" type="password" autocomplete="new-password" placeholder="Nova senha (10+, letras e números)"></div>
           <div class="campo"><label class="toggle"><input type="checkbox" name="ativo" ${u.ativo ? 'checked' : ''} ${u.id === d.usuario.id ? 'disabled' : ''}> Acesso ativo</label></div>
           <div class="campo"><button class="btn pequeno"><span>Salvar</span></button> <span class="resultado-cfg"></span></div>
-        </form>`).join('');
-      $('#lista-usuarios').querySelectorAll('form').forEach((f) => f.onsubmit = async (e) => {
+        </form>`).join('') + `<form id="novo-usuario" class="linha-campos" style="--cols:5;align-items:end;border-top:1px solid var(--linha);padding-top:.8rem">
+          <div class="campo"><label for="nu-nome">Novo acesso — nome</label><input id="nu-nome" required></div>
+          <div class="campo"><label for="nu-usuario">Usuário</label><input id="nu-usuario" autocapitalize="none" spellcheck="false" placeholder="ex.: maria" required></div>
+          <div class="campo"><label for="nu-papel">Tipo</label><select id="nu-papel"><option value="vendedora">Revenda</option><option value="socio">Sócio</option></select></div>
+          <div class="campo"><label for="nu-senha">Senha</label><input id="nu-senha" type="password" autocomplete="new-password" placeholder="10+, letras e números" required></div>
+          <div class="campo"><button class="btn pequeno"><span>Criar acesso</span></button> <span class="resultado-cfg"></span></div>
+        </form>`;
+      $('#novo-usuario').onsubmit = async (e) => {
+        e.preventDefault();
+        const f = e.target, res = f.querySelector('.resultado-cfg');
+        try {
+          await api('/api/admin/usuarios', { method: 'POST', body: { nome: $('#nu-nome').value, usuario: $('#nu-usuario').value.trim(), papel: $('#nu-papel').value, senha: $('#nu-senha').value } });
+          toast('Acesso criado.'); carregarUsuarios();
+        } catch (err) { res.className = 'resultado-cfg erro'; res.textContent = err.message; }
+      };
+      $('#lista-usuarios').querySelectorAll('form[data-usuario]').forEach((f) => f.onsubmit = async (e) => {
         e.preventDefault();
         const corpo = { ativo: f.ativo.checked };
         if (f.senha.value) corpo.senha = f.senha.value;

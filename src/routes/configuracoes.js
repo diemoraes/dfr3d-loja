@@ -3,7 +3,7 @@ import { config, aplicarAjustes, valorCampo, origemCampo } from '../config.js';
 import { SECOES, CAMPOS } from '../campos-config.js';
 import { db, lerAjuste, salvarAjuste } from '../db.js';
 import { sendJson, readJson, HttpError, limpar, emailValido } from '../http.js';
-import { exigirAdmin, exigirUsuario, trocarSenha, definirSenha, senhaDefinidaEm, renovarSessao } from '../auth.js';
+import { exigirAdmin, exigirUsuario, trocarSenha, definirSenha, validarNovaSenha, senhaDefinidaEm, renovarSessao } from '../auth.js';
 import { emitir } from '../eventos.js';
 import { enviarEmail, emailAtivo, avisarCelular, celularAtivo } from '../notificacoes.js';
 import { apiMelhorEnvio } from '../frete.js';
@@ -134,7 +134,7 @@ export function rotasConfiguracoes(r) {
     catch (e) { sendJson(res, 200, { ok: false, msg: e.message }); }
   });
 
-  // Troca da própria senha (sócios e vendedora)
+  // Troca da própria senha (sócios e revenda)
   r.post('/api/admin/senha', async (req, res) => {
     const u = exigirUsuario(req);
     const b = await readJson(req);
@@ -143,12 +143,29 @@ export function rotasConfiguracoes(r) {
     sendJson(res, 200, { ok: true }, { 'Set-Cookie': renovarSessao(u.id) });
   });
 
-  // ---------- Usuários (sócios definem a senha da vendedora, ativam e desativam) ----------
+  // ---------- Usuários (sócios criam acessos, definem senhas, ativam e desativam) ----------
   r.get('/api/admin/usuarios', (req, res) => {
     exigirAdmin(req);
     const lista = db.prepare('SELECT * FROM usuarios ORDER BY papel DESC, nome').all()
       .map((u) => ({ id: u.id, usuario: u.usuario, nome: u.nome, papel: u.papel, ativo: u.ativo === 1, senha_definida_em: senhaDefinidaEm(u) }));
     sendJson(res, 200, lista);
+  });
+
+  // Novo acesso (ex.: mais uma pessoa fazendo revenda)
+  r.post('/api/admin/usuarios', async (req, res) => {
+    const eu = exigirAdmin(req);
+    const b = await readJson(req);
+    const nome = limpar(b.nome, 120);
+    const usuario = limpar(b.usuario, 30).toLowerCase();
+    if (!nome) throw new HttpError(400, 'Informe o nome.');
+    if (!/^[a-z0-9._-]{3,30}$/.test(usuario)) throw new HttpError(400, 'Usuário: de 3 a 30 letras minúsculas, números, ponto, hífen ou _ (sem espaço nem acento).');
+    if (!['socio', 'vendedora'].includes(b.papel)) throw new HttpError(400, 'Escolha o tipo de acesso.');
+    validarNovaSenha(b.senha);
+    if (db.prepare('SELECT 1 FROM usuarios WHERE usuario = ?').get(usuario)) throw new HttpError(400, 'Já existe alguém com esse usuário.');
+    const id = Number(db.prepare('INSERT INTO usuarios (usuario, nome, papel) VALUES (?, ?, ?)').run(usuario, nome, b.papel).lastInsertRowid);
+    definirSenha(id, b.senha);
+    emitir('admin:senha', { nome, por: eu.nome });
+    sendJson(res, 201, { ok: true });
   });
 
   r.put('/api/admin/usuarios/:id', async (req, res, { params }) => {

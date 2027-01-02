@@ -92,7 +92,7 @@ export function rotasVendas(r) {
   // ---------- Encomendas de revenda ----------
   r.post('/api/vendas/revenda', async (req, res) => {
     const u = exigirUsuario(req);
-    if (u.papel !== 'vendedora') throw new HttpError(403, 'As encomendas de revenda são feitas pelo acesso da vendedora.');
+    if (u.papel !== 'vendedora') throw new HttpError(403, 'As encomendas de revenda são feitas por um acesso de revenda.');
     const b = await readJson(req);
     exigir(Array.isArray(b.itens) && b.itens.length > 0, 'Adicione pelo menos um item.');
     exigir(b.itens.length <= 50, 'Itens demais numa encomenda só.');

@@ -17,7 +17,7 @@ const buscar = (tabela, id, nome) => {
   if (!r) throw new HttpError(404, `${nome} não encontrado(a).`);
   return r;
 };
-const cartaoSaida = (c) => ({ ...c, insumos: lerJson(c.insumos) });
+const cartaoSaida = (c) => ({ ...c, insumos: lerJson(c.insumos), filamentos: lerJson(c.filamentos), ams: Boolean(c.ams) });
 const centavosOuNulo = (v, rotulo) => {
   if (v === undefined || v === null || String(v).trim() === '') return null;
   const c = reais(v);
@@ -31,13 +31,22 @@ function movimentarInsumos(lista, sinal) {
   for (const i of lista) db.prepare('UPDATE insumos SET estoque = estoque + ? WHERE id = ?').run(sinal * i.quantidade, i.insumo_id);
 }
 
-/** Aplica nova coluna e/ou nova lista de insumos mantendo o estoque certo. Chamar dentro de transacao(). */
-function aplicarMudancas(cartao, { coluna = cartao.coluna, insumos = lerJson(cartao.insumos) }) {
-  if (cartao.insumos_baixados) movimentarInsumos(lerJson(cartao.insumos), +1);
-  const baixar = coluna === 'pronto';
-  if (baixar) movimentarInsumos(insumos, -1);
-  db.prepare("UPDATE producao_cartoes SET coluna = ?, insumos = ?, insumos_baixados = ?, atualizado_em = datetime('now','localtime') WHERE id = ?")
-    .run(coluna, JSON.stringify(insumos), baixar ? 1 : 0, cartao.id);
+/** O que a peça gasta: os insumos (total do cartão) + as gramas de cada filamento do estoque × quantidade. */
+function consumo(c) {
+  const total = new Map();
+  const somar = (id, q) => total.set(id, (total.get(id) || 0) + q);
+  for (const i of lerJson(c.insumos)) somar(i.insumo_id, i.quantidade);
+  for (const f of lerJson(c.filamentos)) if (f.insumo_id && f.gramas) somar(f.insumo_id, f.gramas * c.quantidade);
+  return [...total].map(([insumo_id, quantidade]) => ({ insumo_id, quantidade }));
+}
+
+/** Acerta o estoque entre a versão antiga e a nova do cartão (null = não existe). Chamar dentro de transacao(). */
+function ajustarEstoque(antigo, novo) {
+  if (antigo?.insumos_baixados) movimentarInsumos(consumo(antigo), +1);
+  if (!novo) return;
+  const baixar = novo.coluna === 'pronto';
+  if (baixar) movimentarInsumos(consumo(novo), -1);
+  db.prepare('UPDATE producao_cartoes SET insumos_baixados = ? WHERE id = ?').run(baixar ? 1 : 0, novo.id);
 }
 
 function dadosCartao(b, atual = {}) {
@@ -56,10 +65,23 @@ function dadosCartao(b, atual = {}) {
     .filter((i) => i.insumo_id && i.quantidade > 0);
   for (const i of insumos) buscar('insumos', i.insumo_id, 'Insumo');
   exigir(new Set(insumos.map((i) => i.insumo_id)).size === insumos.length, 'O mesmo insumo aparece duas vezes na peça.');
+  // Filamentos (uma cor cada; com AMS podem ser vários): gramas POR PEÇA; ligado a um insumo, sai do estoque
+  const filamentos = b.filamentos === undefined ? lerJson(atual.filamentos) : (Array.isArray(b.filamentos) ? b.filamentos : [])
+    .map((f) => ({ cor: limpar(f?.cor, 60), gramas: Math.round(Number(String(f?.gramas ?? '').replace(',', '.')) || 0), insumo_id: Number(f?.insumo_id) || null }))
+    .filter((f) => f.cor || f.gramas || f.insumo_id);
+  exigir(filamentos.length <= 16, 'No máximo 16 filamentos por peça.');
+  for (const f of filamentos) {
+    exigir(f.gramas >= 0 && f.gramas <= 100_000, 'Gramas de filamento inválidas.');
+    if (f.insumo_id) { const ins = buscar('insumos', f.insumo_id, 'Filamento'); f.cor ||= ins.cor || ins.nome; }
+  }
+  const ams = b.ams === undefined ? Boolean(atual.ams) : Boolean(b.ams);
+  const tempo = b.tempo_min === undefined ? atual.tempo_min ?? null : (b.tempo_min === '' || b.tempo_min === null ? null : Math.round(Number(b.tempo_min)));
+  exigir(tempo === null || (Number.isFinite(tempo) && tempo >= 0 && tempo <= 100_000), 'Tempo de impressão inválido.');
   return {
-    titulo, coluna, quantidade, impressora_id: impressora, link, insumos,
+    titulo, coluna, quantidade, impressora_id: impressora, link,
+    insumos: JSON.stringify(insumos), filamentos: JSON.stringify(filamentos), ams: ams ? 1 : 0, tempo_min: tempo,
     categoria: limpar(b.categoria ?? atual.categoria, 120),
-    cor: limpar(b.cor ?? atual.cor, 120),
+    cor: filamentos.some((f) => f.cor) ? filamentos.map((f) => f.cor).filter(Boolean).join(' e ').slice(0, 120) : limpar(b.cor ?? atual.cor, 120),
     observacoes: limpar(b.observacoes ?? atual.observacoes, 3000),
     pedido_codigo: limpar(b.pedido_codigo ?? atual.pedido_codigo, 40).toUpperCase(),
     repasse_cents: b.repasse === undefined ? atual.repasse_cents ?? null : centavosOuNulo(b.repasse, 'Valor de repasse'),
@@ -67,14 +89,18 @@ function dadosCartao(b, atual = {}) {
   };
 }
 
-const CAMPOS_CARTAO = ['titulo', 'categoria', 'link', 'quantidade', 'cor', 'impressora_id', 'observacoes', 'repasse_cents', 'revenda_cents', 'pedido_codigo'];
+const CAMPOS_CARTAO = ['titulo', 'coluna', 'categoria', 'link', 'quantidade', 'cor', 'impressora_id', 'observacoes', 'repasse_cents', 'revenda_cents',
+  'pedido_codigo', 'insumos', 'filamentos', 'ams', 'tempo_min'];
+const PADRAO_CARTAO = { link: '', cor: '', impressora_id: null, observacoes: '', repasse_cents: null, revenda_cents: null, pedido_codigo: '',
+  insumos: '[]', filamentos: '[]', ams: 0, tempo_min: null, categoria: '', quantidade: 1 };
 
-function novoCartao(d) {
-  const info = db.prepare(`INSERT INTO producao_cartoes (coluna, posicao, ${CAMPOS_CARTAO.join(', ')}) VALUES (?, ?, ${CAMPOS_CARTAO.map(() => '?').join(', ')})`)
-    .run(d.coluna, proximaPosicao(d.coluna), ...CAMPOS_CARTAO.map((c) => d[c]));
-  const cartao = db.prepare('SELECT * FROM producao_cartoes WHERE id = ?').get(Number(info.lastInsertRowid));
-  if (d.insumos.length || d.coluna === 'pronto') aplicarMudancas(cartao, { coluna: d.coluna, insumos: d.insumos });
-  return Number(info.lastInsertRowid);
+function novoCartao(dados) {
+  const d = { ...PADRAO_CARTAO, ...dados };
+  const info = db.prepare(`INSERT INTO producao_cartoes (posicao, ${CAMPOS_CARTAO.join(', ')}) VALUES (?, ${CAMPOS_CARTAO.map(() => '?').join(', ')})`)
+    .run(proximaPosicao(d.coluna), ...CAMPOS_CARTAO.map((c) => d[c]));
+  const id = Number(info.lastInsertRowid);
+  ajustarEstoque(null, db.prepare('SELECT * FROM producao_cartoes WHERE id = ?').get(id));
+  return id;
 }
 
 // ---------- Importação da planilha "Peças para Imprimir" (Google Sheets) ----------
@@ -148,6 +174,7 @@ export function rotasProducao(r) {
       cartoes: db.prepare('SELECT * FROM producao_cartoes ORDER BY coluna, posicao, id').all().map(cartaoSaida),
       impressoras: db.prepare('SELECT * FROM impressoras ORDER BY ativo DESC, nome').all(),
       insumos: db.prepare('SELECT * FROM insumos ORDER BY ativo DESC, tipo, nome').all(),
+      produtos: db.prepare('SELECT nome, categoria, cores FROM produtos ORDER BY nome').all(), // sugestões do formulário
     });
   });
 
@@ -164,9 +191,10 @@ export function rotasProducao(r) {
     const atual = buscar('producao_cartoes', params.id, 'Cartão');
     const d = dadosCartao(await readJson(req), atual);
     transacao(() => {
-      db.prepare(`UPDATE producao_cartoes SET ${CAMPOS_CARTAO.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`).run(...CAMPOS_CARTAO.map((c) => d[c]), atual.id);
       if (d.coluna !== atual.coluna) db.prepare('UPDATE producao_cartoes SET posicao = ? WHERE id = ?').run(proximaPosicao(d.coluna), atual.id);
-      aplicarMudancas(atual, { coluna: d.coluna, insumos: d.insumos });
+      db.prepare(`UPDATE producao_cartoes SET ${CAMPOS_CARTAO.map((c) => `${c} = ?`).join(', ')}, atualizado_em = datetime('now','localtime') WHERE id = ?`)
+        .run(...CAMPOS_CARTAO.map((c) => d[c]), atual.id);
+      ajustarEstoque(atual, buscar('producao_cartoes', atual.id, 'Cartão'));
     });
     sendJson(res, 200, cartaoSaida(buscar('producao_cartoes', atual.id, 'Cartão')));
   });
@@ -175,7 +203,7 @@ export function rotasProducao(r) {
     exigirAdmin(req);
     const c = buscar('producao_cartoes', params.id, 'Cartão');
     transacao(() => {
-      if (c.insumos_baixados) movimentarInsumos(lerJson(c.insumos), +1); // peça apagada: devolve o que tinha saído
+      ajustarEstoque(c, null); // peça apagada: devolve o que tinha saído
       db.prepare('DELETE FROM producao_cartoes WHERE id = ?').run(c.id);
     });
     sendJson(res, 200, { ok: true });
@@ -189,7 +217,10 @@ export function rotasProducao(r) {
     exigir(Array.isArray(ids) && ids.length <= 2000, 'Lista de cartões inválida.');
     transacao(() => ids.forEach((id, posicao) => {
       const c = buscar('producao_cartoes', id, 'Cartão');
-      if (c.coluna !== coluna) aplicarMudancas(c, { coluna });
+      if (c.coluna !== coluna) {
+        db.prepare("UPDATE producao_cartoes SET coluna = ?, atualizado_em = datetime('now','localtime') WHERE id = ?").run(coluna, c.id);
+        ajustarEstoque(c, { ...c, coluna });
+      }
       db.prepare('UPDATE producao_cartoes SET posicao = ? WHERE id = ?').run(posicao, c.id);
     }));
     sendJson(res, 200, { ok: true });
@@ -206,9 +237,8 @@ export function rotasProducao(r) {
     const itens = lerJson(pedido.itens);
     transacao(() => itens.forEach((i) => novoCartao({
       titulo: `${i.nome}${i.variacao ? ` (${i.variacao})` : ''}`.slice(0, 255), coluna: 'fila', quantidade: i.quantidade, cor: i.cor || '',
-      categoria: (pedido.status ? `Revenda — ${pedido.quem}` : `Pedido — ${pedido.quem}`).slice(0, 120), link: '', impressora_id: null,
-      observacoes: [i.personalizacao && `Personalização: ${i.personalizacao}`].filter(Boolean).join('\n'),
-      repasse_cents: null, revenda_cents: null, pedido_codigo: codigo, insumos: [],
+      categoria: (pedido.status ? `Revenda — ${pedido.quem}` : `Pedido — ${pedido.quem}`).slice(0, 120),
+      observacoes: [i.personalizacao && `Personalização: ${i.personalizacao}`].filter(Boolean).join('\n'), pedido_codigo: codigo,
     })));
     sendJson(res, 201, { criados: itens.length, status_revenda: pedido.status ? STATUS_REVENDA[pedido.status] : undefined });
   });
@@ -230,7 +260,8 @@ export function rotasProducao(r) {
             impressoras.set(c.impressora.toLowerCase(), impressoraId);
           }
         }
-        novoCartao({ ...c, impressora_id: impressoraId, pedido_codigo: '', insumos: [] });
+        const { impressora, ...dados } = c;
+        novoCartao({ ...dados, impressora_id: impressoraId });
         criados++;
       }
       return { criados, repetidos, impressoras: impressoras.size };
@@ -292,7 +323,8 @@ export function rotasProducao(r) {
   r.delete('/api/admin/producao/insumos/:id', (req, res, { params }) => {
     exigirAdmin(req);
     const i = buscar('insumos', params.id, 'Insumo');
-    const emUso = db.prepare('SELECT insumos FROM producao_cartoes').all().some((c) => lerJson(c.insumos).some((x) => x.insumo_id === i.id));
+    const emUso = db.prepare('SELECT insumos, filamentos FROM producao_cartoes').all()
+      .some((c) => [...lerJson(c.insumos), ...lerJson(c.filamentos)].some((x) => x.insumo_id === i.id));
     exigir(!emUso, 'Este insumo está em peças do quadro. Tire das peças ou desmarque "Em uso" em vez de excluir.');
     db.prepare('DELETE FROM insumos WHERE id = ?').run(i.id);
     sendJson(res, 200, { ok: true });

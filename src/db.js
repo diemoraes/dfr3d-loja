@@ -274,6 +274,9 @@ CREATE TABLE IF NOT EXISTS producao_cartoes (
   pedido_codigo    TEXT DEFAULT '',               -- pedido ou encomenda de revenda de origem
   insumos          TEXT DEFAULT '[]',             -- [{insumo_id, quantidade}] gastos na peça
   insumos_baixados INTEGER DEFAULT 0,             -- 1 = já descontados do estoque (cartão em Pronto)
+  filamentos       TEXT DEFAULT '[]',             -- [{cor, gramas (por peça), insumo_id}]; vários com AMS
+  ams              INTEGER DEFAULT 0,
+  tempo_min        INTEGER,                       -- tempo de impressão por peça, em minutos
   criado_em        TEXT DEFAULT (datetime('now','localtime')),
   atualizado_em    TEXT DEFAULT (datetime('now','localtime'))
 );
@@ -312,6 +315,9 @@ adicionarColuna('pedidos', 'rastreio_verificado', "TEXT DEFAULT ''");
 adicionarColuna('encomendas', 'cliente_id', 'INTEGER');
 adicionarColuna('produtos', 'preco_revenda_cents', 'INTEGER');          // NULL = não aparece para a vendedora
 adicionarColuna('pedidos', 'vendedor_id', 'INTEGER');                   // quem registrou a venda no PDV
+adicionarColuna('producao_cartoes', 'filamentos', "TEXT DEFAULT '[]'");
+adicionarColuna('producao_cartoes', 'ams', 'INTEGER DEFAULT 0');
+adicionarColuna('producao_cartoes', 'tempo_min', 'INTEGER');
 if (!ehMysql) db.exec('CREATE INDEX IF NOT EXISTS idx_pedidos_cliente ON pedidos(cliente_id); CREATE INDEX IF NOT EXISTS idx_pedidos_email ON pedidos(cliente_email);');
 
 // ml_item_id era VARCHAR(40) (1 código MLB); agora guarda vários, separados por vírgula, quando
@@ -333,6 +339,9 @@ if (ehMysql) {
   adicionarColunaMysql('produtos', 'personalizacao_campos', 'TEXT');
   adicionarColunaMysql('produtos', 'preco_revenda_cents', 'INT NULL');
   adicionarColunaMysql('pedidos', 'vendedor_id', 'INT NULL');
+  adicionarColunaMysql('producao_cartoes', 'filamentos', 'TEXT');
+  adicionarColunaMysql('producao_cartoes', 'ams', 'TINYINT DEFAULT 0');
+  adicionarColunaMysql('producao_cartoes', 'tempo_min', 'INT NULL');
 }
 
 // ---------- Primeira vez no MySQL: copia os dados do SQLite antigo (se existir) ----------
