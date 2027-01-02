@@ -27,8 +27,9 @@ function dadosProduto(b) {
     .filter((v) => v.nome);
   for (const v of variacoes) exigir(Number.isFinite(v.preco_cents) && v.preco_cents > 0, `Preço inválido na opção "${v.nome}".`);
   exigir(new Set(variacoes.map((v) => v.nome)).size === variacoes.length, 'Há opções com o mesmo nome.');
-  const preco = variacoes.length ? Math.min(...variacoes.map((v) => v.preco_cents)) : reais(b.preco);
-  exigir(Number.isFinite(preco) && preco > 0, 'Informe um preço válido.');
+  const ideia = b.ideia ? 1 : 0; // ideia de impressão: o preço é opcional
+  const preco = variacoes.length ? Math.min(...variacoes.map((v) => v.preco_cents)) : (ideia && String(b.preco ?? '').trim() === '' ? 0 : reais(b.preco));
+  exigir(Number.isFinite(preco) && (preco > 0 || ideia), 'Informe um preço válido.');
   const num = (v, d) => Math.max(1, Math.floor(Number(v) || d));
   // Um produto pode ter vários anúncios do ML (um por cor e por tamanho, separados por
   // vírgula) — o resto do sistema já trata assim (idsDoProduto em src/mercadolivre.js).
@@ -80,7 +81,8 @@ function dadosProduto(b) {
     largura_cm: num(b.largura_cm, 10),
     altura_cm: num(b.altura_cm, 10),
     comprimento_cm: num(b.comprimento_cm, 10),
-    ativo: b.ativo === false || b.ativo === 0 ? 0 : 1,
+    ativo: ideia || b.ativo === false || b.ativo === 0 ? 0 : 1,
+    ideia,
     destaque: b.destaque ? 1 : 0,
     variacoes: JSON.stringify(variacoes),
     variacao_rotulo: limpar(b.variacao_rotulo, 30) || 'Tamanho',
@@ -95,7 +97,7 @@ function dadosProduto(b) {
     preco_revenda_cents: revenda,
   };
 }
-const CAMPOS = ['nome', 'descricao', 'categoria', 'preco_cents', 'estoque', 'estoque_grade', 'makerworld_url', 'caracteristicas', 'prazo_dias', 'cores', 'peso_g', 'largura_cm', 'altura_cm', 'comprimento_cm',
+const CAMPOS = ['ideia', 'nome', 'descricao', 'categoria', 'preco_cents', 'estoque', 'estoque_grade', 'makerworld_url', 'caracteristicas', 'prazo_dias', 'cores', 'peso_g', 'largura_cm', 'altura_cm', 'comprimento_cm',
   'ativo', 'destaque', 'variacoes', 'variacao_rotulo', 'personalizacao', 'personalizacao_max', 'personalizacao_campos', 'ml_item_id', 'tiktok_item_id', 'promo_pct', 'promo_ate', 'preco_revenda_cents'];
 
 function slugUnico(base, ignorarId = 0) {
@@ -105,7 +107,7 @@ function slugUnico(base, ignorarId = 0) {
 }
 
 function produtoAdmin(p) {
-  return { ...produtoPublico(p), ativo: p.ativo === 1, peso_g: p.peso_g, largura_cm: p.largura_cm, altura_cm: p.altura_cm,
+  return { ...produtoPublico(p), ideia: p.ideia === 1, ativo: p.ativo === 1, peso_g: p.peso_g, largura_cm: p.largura_cm, altura_cm: p.altura_cm,
     comprimento_cm: p.comprimento_cm, arquivos_imagens: lerJson(p.imagens), variacoes_brutas: lerJson(p.variacoes), promo_pct_config: p.promo_pct, promo_ate_config: p.promo_ate, cores_texto: p.cores, preco_base_cents: p.preco_cents, ml_item_id: p.ml_item_id, tiktok_item_id: p.tiktok_item_id || '', preco_revenda_cents: p.preco_revenda_cents, makerworld_url: p.makerworld_url || '' };
 }
 
@@ -157,9 +159,19 @@ export function rotasAdmin(r) {
   });
 
   // ---------- Produtos (sócios e vendedora cadastram e editam; só os sócios excluem) ----------
-  r.get('/api/admin/produtos', (req, res) => {
+  // ?ideias=1 lista as ideias de impressão; sem isso, só os produtos de verdade
+  r.get('/api/admin/produtos', (req, res, { query }) => {
     exigirUsuario(req);
-    sendJson(res, 200, db.prepare('SELECT * FROM produtos ORDER BY id DESC').all().map(produtoAdmin));
+    sendJson(res, 200, db.prepare('SELECT * FROM produtos WHERE ideia = ? ORDER BY id DESC').all(query.get('ideias') === '1' ? 1 : 0).map(produtoAdmin));
+  });
+
+  // Ideia vira produto: continua inativo (pré-cadastro) até completar preço, estoque e publicar
+  r.post('/api/admin/ideias/:id/virar-produto', (req, res, { params }) => {
+    exigirUsuario(req);
+    const p = db.prepare('SELECT * FROM produtos WHERE id = ? AND ideia = 1').get(Number(params.id));
+    if (!p) throw new HttpError(404, 'Ideia não encontrada.');
+    db.prepare('UPDATE produtos SET ideia = 0, ativo = 0 WHERE id = ?').run(p.id);
+    sendJson(res, 200, { ok: true });
   });
 
   r.post('/api/admin/produtos', async (req, res) => {

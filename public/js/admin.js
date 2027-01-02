@@ -43,11 +43,11 @@
   // Menu lateral agrupado (o total de avisos do grupo aparece no título enquanto ele está fechado)
   const GRUPOS_MENU = [
     { id: 'vendas', titulo: '🧾 Vendas', abas: [['pedidos', 'Pedidos'], ['encomendas', 'Encomendas'], ['producao', 'Produção'], ['clientes', 'Clientes'], ['revenda', 'Revenda'], ['vendedoras', 'Vendedoras']] },
-    { id: 'catalogo', titulo: '📦 Catálogo', abas: [['produtos', 'Produtos'], ['cupons', 'Cupons'], ['avaliacoes', 'Avaliações'], ['perguntas', 'Perguntas']] },
+    { id: 'catalogo', titulo: '📦 Catálogo', abas: [['produtos', 'Produtos'], ['ideias', 'Ideias de Impressão'], ['cupons', 'Cupons'], ['avaliacoes', 'Avaliações'], ['perguntas', 'Perguntas']] },
     { id: 'conteudo', titulo: '📰 Conteúdo', abas: [['blog', 'Blog'], ['site', 'Página inicial']] },
     { id: 'sistema', titulo: '⚙️ Sistema', abas: [['integracoes', 'Integrações'], ['configuracoes', 'Configurações']] },
   ];
-  const ICONES_ABA = { pedidos: '🛍️', encomendas: '📦', producao: '🗂️', clientes: '👥', revenda: '🤝', vendedoras: '👤', produtos: '🏷️', cupons: '🎟️', avaliacoes: '⭐', perguntas: '❓', blog: '📰', site: '🏠', integracoes: '🔌', configuracoes: '⚙️' };
+  const ICONES_ABA = { ideias: '💡', pedidos: '🛍️', encomendas: '📦', producao: '🗂️', clientes: '👥', revenda: '🤝', vendedoras: '👤', produtos: '🏷️', cupons: '🎟️', avaliacoes: '⭐', perguntas: '❓', blog: '📰', site: '🏠', integracoes: '🔌', configuracoes: '⚙️' };
   const BADGES = { pedidos: 1, encomendas: 1, revenda: 1, perguntas: 1, avaliacoes: 1 };
 
   async function iniciar() {
@@ -74,7 +74,7 @@
     aba = nova; location.hash = nova;
     document.querySelectorAll('aside [data-aba]').forEach((b) => b.classList.toggle('ativo', b.dataset.aba === nova));
     document.querySelector(`aside [data-aba="${nova}"]`)?.closest('details')?.setAttribute('open', '');
-    ({ resumo, pedidos, encomendas, revenda, vendedoras, producao, perguntas, produtos, clientes, blog, site, cupons, avaliacoes, integracoes, configuracoes }[nova] || resumo)().catch?.((e) => toast(e.message));
+    ({ resumo, pedidos, encomendas, revenda, vendedoras, ideias, producao, perguntas, produtos, clientes, blog, site, cupons, avaliacoes, integracoes, configuracoes }[nova] || resumo)().catch?.((e) => toast(e.message));
   }
 
   async function atualizarBadges() {
@@ -550,6 +550,8 @@
 
   // ---------- Blog ----------
   let menuCategorias = [], categoriasProdutos = [];
+  const ideias = () => Ideias.montar($('#conteudo'), { api, esc, toast, abrirGaveta, fecharGaveta, foto, semAcento: normalizarBusca, irParaProducao: () => irPara('producao'),
+    formIdeia: (p, aoMudar) => ProdutoForm.abrir(p, { api, esc, brl, toast, abrirGaveta, fecharGaveta, reduzirFoto, reaisTexto, ideia: true, categorias: () => [...menuCategorias.map((m) => m.nome), ...categoriasProdutos], aoMudar, canais: false, podeExcluir: true }) });
   const editarProduto = (p) => ProdutoForm.abrir(p, { api, esc, brl, toast, abrirGaveta, fecharGaveta, reduzirFoto, reaisTexto,
     categorias: () => [...menuCategorias.map((m) => m.nome), ...categoriasProdutos], aoMudar: produtos, canais: true, podeExcluir: true });
   api('/api/site').then((s) => { menuCategorias = s.menu; }).catch(() => {});

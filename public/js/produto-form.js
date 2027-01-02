@@ -33,9 +33,10 @@ window.ProdutoForm = (() => {
     const $ = (sel) => document.querySelector(sel);
     const editarProduto = (x) => abrir(x, ctx), produtos = () => aoMudar();
     const novo = !p;
+    const ideia = Boolean(ctx.ideia || (p && p.ideia)); // Ideia de Impressão: mesma ficha, sem loja/estoque/canais
     p = p || { variacoes: [], variacao_rotulo: 'Tamanho', personalizacao: '', personalizacao_max: 20, personalizacao_campos: [], ml_item_id: '', tiktok_item_id: '', nome: '', descricao: '', categoria: '', preco_cents: null, estoque: 0, prazo_dias: 3, cores_texto: '', peso_g: 200, largura_cm: 15, altura_cm: 10, comprimento_cm: 15, ativo: true, destaque: false, imagens: [], arquivos_imagens: [] };
     abrirGaveta(`
-      <span class="etiqueta">${novo ? 'Novo produto' : 'Editar produto'}</span><h2>${esc(p.nome || 'Novo produto')}</h2>
+      <span class="etiqueta">${ideia ? (novo ? 'Nova ideia de impressão' : 'Ideia de impressão') : (novo ? 'Novo produto' : 'Editar produto')}</span><h2>${esc(p.nome || (ideia ? 'Nova ideia' : 'Novo produto'))}</h2>
       ${`<label>Fotos <span class="suave">(a primeira é a capa${novo ? '' : ' · clique na ★ para trocar'})</span></label>
         <div class="fotos-produto" id="fotos">${p.arquivos_imagens.map((f, i) => `<div class="f"><img src="/uploads/${esc(f)}" alt="">${i === 0 ? '<span class="capa">CAPA</span>' : `<button type="button" title="Tornar capa" data-capa="${esc(f)}" style="right:32px">★</button>`}<button type="button" data-remover="${esc(f)}" title="Remover">×</button></div>`).join('')}<span id="fotos-novas" style="display:contents"></span>
         <label class="add">+ Fotos<input type="file" id="nova-foto" accept="image/*" multiple hidden></label></div>`}
@@ -110,13 +111,20 @@ window.ProdutoForm = (() => {
         </div>
         <div class="ajuda" id="preco-canais-info"></div>
         <div class="acoes-gaveta">
-          <button class="btn"><span>${novo ? 'Criar produto' : 'Salvar'}</span></button>
+          <button class="btn"><span>${novo ? (ideia ? 'Criar ideia' : 'Criar produto') : 'Salvar'}</span></button>
           ${novo ? '' : `<a class="btn contorno" href="/produto/${esc(p.slug)}" target="_blank"><span>Ver na loja ↗</span></a><button type="button" class="link-btn" id="excluir" style="margin-left:auto">Excluir produto</button>`}
         </div>
       </form>`);
 
     if (!canais) ['#ver-ml', '#ver-tiktok', '#publicar-tiktok', '#sincronizar-tiktok'].forEach((sel) => { const b = $(sel); if (b) b.style.display = 'none'; });
     if (!podeExcluir) $('#excluir')?.remove();
+    if (ideia) {
+      $('#p-ativo').closest('div').hidden = true; // não vai para a loja
+      $('#preco-canais-info').hidden = true;
+      $('#p-estoque').required = false;
+      $('#p-preco').placeholder = 'opcional na ideia';
+      document.querySelector('.acoes-gaveta a[href^="/produto/"]')?.remove();
+    }
     let aoMudarCombos = () => {}; // redesenha a grade de estoque quando tamanhos/cores mudam
     // Cores em caixinhas: as comuns sempre aparecem; as cores do produto e as digitadas entram na lista. Vai para o servidor separado por vírgula.
     const COMUNS = ['Preto', 'Branco', 'Cinza', 'Vermelho', 'Azul', 'Verde', 'Amarelo', 'Laranja', 'Rosa', 'Roxo', 'Marrom', 'Dourado', 'Prata'];
@@ -157,7 +165,7 @@ window.ProdutoForm = (() => {
       const mostra = tem && gradeAtiva;
       $('#estoque-grade').hidden = !mostra;
       $('#p-estoque').closest('.campo').hidden = mostra;
-      $('#p-estoque').required = novo && !mostra;
+      $('#p-estoque').required = novo && !mostra && !ideia;
       $('#dividir-estoque').hidden = !(tem && !gradeAtiva);
       if (!mostra) return;
       const linhas = t.length ? t : [''], colunas = c.length ? c : [''];
@@ -228,7 +236,7 @@ window.ProdutoForm = (() => {
       if (!catCampo.valida()) return toast('Categoria nova: clique em “Criar categoria” (ou escolha uma existente).');
       const corpo = {
         nome: $('#p-nome').value, preco: $('#p-preco').value, categoria: $('#p-cat').value, prazo_dias: $('#p-prazo').value,
-        descricao: $('#p-desc').value, caracteristicas: [...document.querySelectorAll('#caracs .carac')].map((l) => ({ nome: l.querySelector('[name=cs]').value === '__outra' ? l.querySelector('[name=cn]').value : l.querySelector('[name=cs]').value, valor: l.querySelector('[name=cv]').value })), makerworld_url: $('#p-maker').value, cores: $('#p-cores').value, estoque: $('#p-estoque').value, estoque_grade: !$('#estoque-grade').hidden ? gradeValores : undefined,
+        ideia, descricao: $('#p-desc').value, caracteristicas: [...document.querySelectorAll('#caracs .carac')].map((l) => ({ nome: l.querySelector('[name=cs]').value === '__outra' ? l.querySelector('[name=cn]').value : l.querySelector('[name=cs]').value, valor: l.querySelector('[name=cv]').value })), makerworld_url: $('#p-maker').value, cores: $('#p-cores').value, estoque: $('#p-estoque').value, estoque_grade: !$('#estoque-grade').hidden ? gradeValores : undefined,
         peso_g: $('#p-peso').value, largura_cm: $('#p-larg').value, altura_cm: $('#p-alt').value, comprimento_cm: $('#p-comp').value,
         ativo: $('#p-ativo').checked, destaque: $('#p-dest').checked,
         promo_pct: $('#p-promo').value, promo_ate: $('#p-promo-ate').value, preco_revenda: $('#p-revenda').value,

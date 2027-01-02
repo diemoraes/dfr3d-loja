@@ -25,7 +25,7 @@ Loja virtual em Node.js com vitrine, carrinho, Mercado Pago (Pix com desconto, c
 | 13 | **Estoque sincronizado com o Mercado Livre**: venda no site atualiza o anúncio; venda no ML baixa o estoque no site. | `ML_*` + painel → Integrações |
 
 ### Novo: controle de produção (painel → Produção)
-- **🗂️ Quadro** estilo Trello, com um cartão por peça. Arraste os cartões entre **Ideias a imprimir → Imprimindo → Acabamento → Pronto**.
+- **🗂️ Quadro** estilo Trello, com um cartão por peça. Arraste os cartões entre **Linha de produção → Imprimindo → Acabamento → Pronto**. O que você ainda quer imprimir fica em **💡 Ideias de Impressão** (pré-cadastro de item); o botão *Enviar para produção* cria a peça na Linha de produção, sem prioridade, depois das já vendidas.
   - Cada cartão tem impressora, quantidade, cor, categoria, link do modelo, repasse DFR, revenda, pedido de origem e observações.
   - Dá para filtrar por impressora, categoria ou busca. No celular, troque a etapa dentro do cartão.
   - **Autocompletar** em Peça, Cor e Categoria. Ao escolher uma peça já feita antes, os campos vazios são copiados dela (categoria, link, filamentos, tempo e valores).

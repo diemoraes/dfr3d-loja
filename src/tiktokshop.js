@@ -220,7 +220,7 @@ export async function listarProdutos() {
   const importados = new Set(
     db.prepare("SELECT tiktok_item_id FROM produtos WHERE tiktok_item_id != ''").all().map((p) => String(p.tiktok_item_id)),
   );
-  const basesExistentes = new Set(db.prepare('SELECT nome FROM produtos').all().map((p) => normalizar(baseSemCor(p.nome).base)));
+  const basesExistentes = new Set(db.prepare('SELECT nome FROM produtos WHERE ideia = 0').all().map((p) => normalizar(baseSemCor(p.nome).base)));
   const lista = produtos.map((p) => {
     const titulo = limparTitulo(p.title);
     const skus = p.skus || [];
@@ -320,7 +320,7 @@ export async function importarProdutos(ids, { salvarFoto, inserirProduto }) {
     db.prepare("SELECT tiktok_item_id FROM produtos WHERE tiktok_item_id != ''").all().map((p) => String(p.tiktok_item_id)),
   );
   const porBase = new Map();
-  for (const p of db.prepare('SELECT id, nome, tiktok_item_id FROM produtos ORDER BY id').all()) {
+  for (const p of db.prepare('SELECT id, nome, tiktok_item_id FROM produtos WHERE ideia = 0 ORDER BY id').all()) {
     const chave = normalizar(baseSemCor(p.nome).base);
     if (!porBase.has(chave)) porBase.set(chave, p);
   }
@@ -579,7 +579,7 @@ async function atributosDaCategoria(categoryId, p) {
 /** Produtos do site para a tela de publicação (só banco local, sem chamar o TikTok):
  *  sem vínculo = publicáveis; vinculados = sincronizáveis. */
 export function listarPublicaveis() {
-  const todos = db.prepare('SELECT * FROM produtos ORDER BY nome').all();
+  const todos = db.prepare('SELECT * FROM produtos WHERE ideia = 0 ORDER BY nome').all();
   const semVinculo = [];
   const vinculados = [];
   for (const p of todos) {

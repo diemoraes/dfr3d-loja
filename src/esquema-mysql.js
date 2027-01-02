@@ -28,6 +28,7 @@ export const TABELAS_MYSQL = [
     personalizacao ${V(100)},
     personalizacao_max INT DEFAULT 20,
     personalizacao_campos TEXT, -- JSON [{rotulo, max, obrigatorio}]
+    ideia INT NOT NULL DEFAULT 0, -- 1 = ideia de impressão (pré-cadastro)
     caracteristicas TEXT, -- ficha técnica: JSON [{nome, valor}]
     makerworld_url TEXT, -- link do modelo no MakerWorld (uso interno)
     estoque_grade TEXT, -- estoque por combinação {"Tamanho|Cor": qtd}; vazio = um estoque só

@@ -524,7 +524,7 @@ export async function listarAnuncios(contaUserId) {
     ...db.prepare('SELECT ml_item_id FROM ml_vinculos').all().map((v) => v.ml_item_id),
     ...db.prepare("SELECT ml_item_id FROM produtos WHERE ml_item_id != ''").all().flatMap((p) => idsDoProduto(p.ml_item_id)),
   ]);
-  const basesExistentes = new Set(db.prepare('SELECT nome FROM produtos').all().map((p) => normalizar(baseSemCor(p.nome).base)));
+  const basesExistentes = new Set(db.prepare('SELECT nome FROM produtos WHERE ideia = 0').all().map((p) => normalizar(baseSemCor(p.nome).base)));
   const lista = [];
   // O multi-get GET /items?ids= foi descontinuado pelo Mercado Livre ("Resource deprecated -
   // client no longer allowed to consume this resource"; POST /items/bulk também não existe).
@@ -592,7 +592,7 @@ export async function importarAnuncios(ids, contaUserId, { salvarFoto, inserirPr
 
   // Produtos que já existem no site com o mesmo título-base (primeiro por id, em caso de empate)
   const porBase = new Map();
-  for (const p of db.prepare('SELECT id, nome FROM produtos ORDER BY id').all()) {
+  for (const p of db.prepare('SELECT id, nome FROM produtos WHERE ideia = 0 ORDER BY id').all()) {
     const chave = normalizar(baseSemCor(p.nome).base);
     if (!porBase.has(chave)) porBase.set(chave, p);
   }

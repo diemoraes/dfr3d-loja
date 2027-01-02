@@ -433,7 +433,7 @@ window.Producao = (() => {
     ctx.abrirGaveta(`<span class="etiqueta">Importar</span><h2>Planilha do Google</h2>
       <p>Cada linha vira uma peça no quadro, com a categoria da seção, link, quantidade, cor e os valores de repasse e revenda.</p>
       <ul class="ajuda"><li>Com impressora na coluna “Feito”: vai para <b>Pronto</b>, e a impressora é cadastrada se ainda não existir.</li>
-        <li>Entram em <b>Ideias a imprimir</b>.</li>
+        <li>Entram em <b>Ideias de Impressão</b> (menu ao lado), para você enviar à produção quando quiser.</li>
         <li>Peças que já estão no quadro (mesmo nome e categoria) são puladas — pode importar de novo sem duplicar.</li></ul>
       <form id="form-importar"><div class="campo"><label for="url-planilha">Link da planilha</label>
         <input id="url-planilha" required placeholder="https://docs.google.com/spreadsheets/d/…/edit#gid=0"></div>
@@ -719,7 +719,7 @@ window.Producao = (() => {
           <div class="suave" style="font-size:.85rem">${esc([i.modelo, i.local].filter(Boolean).join(' · '))}</div>
           ${agora.length && i.ativo ? ANIMACAO : ''}
           <div style="margin-top:.6rem">${agora.length ? agora.map(andamentoHtml).join('') : '<span class="suave">Nada imprimindo</span>'}</div>
-          <div class="suave" style="font-size:.8rem;margin-top:.5rem">Na fila: ${da(i.id, 'prioridade').length + da(i.id, 'fila').length}${da(i.id, 'prioridade').length ? ` (🔥 ${da(i.id, 'prioridade').length})` : ''} · Prontas: ${da(i.id, 'pronto').length}</div></div>`;
+          <div class="suave" style="font-size:.8rem;margin-top:.5rem">Na fila: ${da(i.id, 'prioridade').length}${da(i.id, 'prioridade').length ? ` (🔥 ${da(i.id, 'prioridade').length})` : ''} · Prontas: ${da(i.id, 'pronto').length}</div></div>`;
       }).join('')}</div>` : '<div class="caixa vazio"><p class="suave">Nenhuma impressora cadastrada. Elas também são criadas ao importar a planilha.</p></div>'}
       ${(() => {
         const soltas = dados.cartoes.filter((c) => c.coluna === 'imprimindo' && !c.impressora_id);

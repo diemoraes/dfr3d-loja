@@ -5,7 +5,7 @@ import { exigirAdmin, exigirUsuario } from '../auth.js';
 import { eventos, emitir } from '../eventos.js';
 
 // "prioridade" (Linha de produção): peças já vendidas (encomenda do PDV, pedido pago, revenda, venda do Mercado Livre sem estoque) — imprimir primeiro
-export const COLUNAS_PRODUCAO = { prioridade: '🔥 Linha de produção', fila: 'Ideias a imprimir', imprimindo: 'Imprimindo', acabamento: 'Acabamento', pronto: 'Pronto' };
+export const COLUNAS_PRODUCAO = { prioridade: '🔥 Linha de produção', imprimindo: 'Imprimindo', acabamento: 'Acabamento', pronto: 'Pronto' };
 export const TIPOS_INSUMO = { filamento: 'Filamento', argola: 'Argola', nfc: 'Tag NFC', saco: 'Saco / sacola', embalagem: 'Embalagem', cartao: 'Cartão / impresso', outro: 'Outro' };
 export const NA_VENDA = { 0: 'Não aparece na venda', 1: 'Escolher na venda', 2: 'Vai em toda venda' };
 export const UNIDADES = { g: 'gramas', un: 'unidades', m: 'metros' };
@@ -47,19 +47,20 @@ function cartoesDoQuadro() {
   const todos = db.prepare('SELECT * FROM producao_cartoes ORDER BY coluna, posicao, id').all().map((c) => cartaoSaida(c));
   colocarImagens(todos);
   const fila = ordenarFila(todos.filter((c) => c.coluna === 'prioridade'));
-  return [...todos.filter((c) => c.coluna !== 'prioridade'), ...fila];
+  return [...todos.filter((c) => c.coluna !== 'prioridade' && COLUNAS_PRODUCAO[c.coluna]), ...fila];
 }
 
 /** Ordena a Linha de produção (número de prioridade, depois chegada) e marca a posição em `ordem`. */
 function ordenarFila(fila) {
-  fila.sort((a, b) => (a.prioridade_ordem ?? Infinity) - (b.prioridade_ordem ?? Infinity) || String(a.criado_em).localeCompare(String(b.criado_em)) || a.id - b.id);
+  // 1º o número de prioridade; depois as peças vendidas (por ordem de chegada); as vindas das Ideias de Impressão ficam sempre por último
+  fila.sort((a, b) => (a.prioridade_ordem ?? Infinity) - (b.prioridade_ordem ?? Infinity) || (a.pedido_codigo ? 0 : 1) - (b.pedido_codigo ? 0 : 1) || String(a.criado_em).localeCompare(String(b.criado_em)) || a.id - b.id);
   fila.forEach((c, i) => { c.ordem = i + 1; });
   return fila;
 }
 
 /** Posição de cada cartão na Linha de produção: Map id → { ordem, prioridade_ordem }. */
 export function posicoesDaFila() {
-  const fila = ordenarFila(db.prepare("SELECT id, prioridade_ordem, criado_em FROM producao_cartoes WHERE coluna = 'prioridade'").all());
+  const fila = ordenarFila(db.prepare("SELECT id, prioridade_ordem, pedido_codigo, criado_em FROM producao_cartoes WHERE coluna = 'prioridade'").all());
   return new Map(fila.map((c) => [c.id, { ordem: c.ordem, prioridade: c.prioridade_ordem }]));
 }
 
@@ -132,7 +133,7 @@ function acertarCartao(antigo, novo) {
 function dadosCartao(b, atual = {}) {
   const titulo = limpar(b.titulo ?? atual.titulo, 255);
   exigir(titulo, 'Informe o nome da peça.');
-  const coluna = b.coluna ?? atual.coluna ?? 'fila';
+  const coluna = b.coluna ?? atual.coluna ?? 'prioridade';
   exigir(COLUNAS_PRODUCAO[coluna], 'Coluna inválida.');
   const quantidade = Math.floor(Number(b.quantidade ?? atual.quantidade ?? 1));
   exigir(quantidade >= 1 && quantidade <= 10000, 'Quantidade inválida.');
@@ -360,7 +361,7 @@ export function cartoesDaPlanilha(linhas) {
       titulo: nome.slice(0, 255), categoria: secao.slice(0, 120), link: /^https?:\/\//i.test(link) ? link.slice(0, 600) : '',
       quantidade: qtdNum > 0 ? qtdNum : 1, cor: cor.slice(0, 120), impressora, observacoes: obs.slice(0, 3000),
       repasse_cents: preco(repasse), revenda_cents: preco(revenda),
-      coluna: impressora ? 'pronto' : 'fila',
+      coluna: impressora ? 'pronto' : 'fila', // 'fila' = ideia: depois da importação vira "Ideia de Impressão" (migrarIdeias)
     });
   }
   return cartoes;
@@ -376,7 +377,36 @@ async function baixarPlanilha(url) {
   return res.text();
 }
 
+/**
+ * "Ideias a imprimir" saiu do quadro: o que estava lá vira Ideia de Impressão (pré-cadastro de produto) e o cartão é arquivado;
+ * peças de pedido que estavam lá vão para a Linha de produção. Roda na inicialização e depois de importar a planilha.
+ */
+export function migrarIdeias() {
+  db.prepare("UPDATE producao_cartoes SET coluna = 'prioridade' WHERE coluna = 'fila' AND pedido_codigo != ''").run();
+  const soltos = db.prepare("SELECT * FROM producao_cartoes WHERE coluna = 'fila'").all();
+  for (const c of soltos) {
+    db.prepare('INSERT INTO produtos (slug, nome, descricao, categoria, preco_cents, cores, makerworld_url, ativo, ideia) VALUES (?, ?, ?, ?, 0, ?, ?, 0, 1)')
+      .run(`ideia-${c.id}-${Date.now().toString(36)}`, String(c.titulo).slice(0, 120), c.observacoes || '', c.categoria || '', c.cor || '', c.link || '');
+    db.prepare("UPDATE producao_cartoes SET coluna = 'ideias_antigas' WHERE id = ?").run(c.id);
+  }
+  if (soltos.length) console.log(`Produção: ${soltos.length} cartão(ões) de "Ideias a imprimir" viraram Ideias de Impressão.`);
+}
+
 export function rotasProducao(r) {
+  migrarIdeias();
+
+  // Ideia de Impressão → Linha de produção (sempre sem prioridade, nas últimas posições)
+  r.post('/api/admin/producao/ideias/:id/enviar', async (req, res, { params }) => {
+    exigirUsuario(req);
+    const b = await readJson(req);
+    const p = db.prepare('SELECT * FROM produtos WHERE id = ? AND ideia = 1').get(Number(params.id));
+    if (!p) throw new HttpError(404, 'Ideia não encontrada.');
+    const quantidade = Math.floor(Number(b.quantidade) || 1);
+    exigir(quantidade >= 1 && quantidade <= 10000, 'Quantidade inválida.');
+    const id = novoCartao({ titulo: p.nome.slice(0, 255), coluna: 'prioridade', categoria: p.categoria || '', link: p.makerworld_url || '', quantidade, cor: limpar(b.cor, 120) });
+    sendJson(res, 201, { ok: true, cartao_id: id });
+  });
+
   r.get('/api/admin/producao', (req, res) => {
     exigirUsuario(req);
     sendJson(res, 200, {
@@ -594,6 +624,7 @@ export function rotasProducao(r) {
       }
       return { criados, repetidos, impressoras: impressoras.size };
     });
+    migrarIdeias(); // o que não tinha impressora vira Ideia de Impressão
     sendJson(res, 200, resultado);
   });
 

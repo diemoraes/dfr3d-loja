@@ -330,3 +330,9 @@ div.card-pdv { cursor: default; }
 .cartao-prod .foto-cartao { flex: none; width: 44px; height: 44px; object-fit: cover; border-radius: 8px; background: #0d0d10; }
 
 .fila-enc { background: rgba(255,255,255,.05); border: 1px solid var(--linha); border-radius: 10px; padding: .55rem .8rem; margin-bottom: .5rem; font-size: .9rem; }
+
+/* Ideias de Impressão */
+.acoes-ideia { flex-wrap: wrap; }
+.acoes-ideia .btn { flex: 1 1 100%; }
+.acoes-ideia .btn:first-child { flex-basis: 100%; }
+.card-pdv .link-btn { justify-self: start; }

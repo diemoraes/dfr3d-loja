@@ -43,6 +43,7 @@
         <button data-aba="encomendas">📦 Encomendas <span class="badge" id="b-entregar" hidden></span></button>
         <button data-aba="producao">🗂️ Produção</button>
         <button data-aba="produtos">🏷️ Produtos</button>
+        <button data-aba="ideias">💡 Ideias de Impressão</button>
         ${vendedora ? '<button data-aba="perfil">👤 Meu perfil</button>' : '<button data-aba="vendedoras">👤 Vendedoras</button>'}
         <button data-aba="senha">🔑 Senha</button>
         <div class="rodape-menu"><span class="suave" style="font-size:.85rem;padding:.4rem .9rem">Olá, ${esc(me.nome)}</span>${vendedora ? '' : '<a href="/admin">🛠️ Painel ↗</a>'}<a href="#" id="sair">🚪 Sair</a></div>
@@ -55,7 +56,7 @@
     const pedida = location.hash.slice(1);
     contarAEntregar();
     const alvo = pedida === 'entregar' ? 'encomendas' : pedida; // o link antigo #entregar continua valendo
-    irPara(['pdv', 'senha', 'encomendas', 'produtos', 'producao'].includes(alvo) || (['revenda', 'perfil'].includes(alvo) && vendedora) || (alvo === 'vendedoras' && !vendedora) ? alvo : (vendedora ? 'encomendas' : 'pdv'));
+    irPara(['pdv', 'senha', 'encomendas', 'produtos', 'ideias', 'producao'].includes(alvo) || (['revenda', 'perfil'].includes(alvo) && vendedora) || (alvo === 'vendedoras' && !vendedora) ? alvo : (vendedora ? 'encomendas' : 'pdv'));
   }
 
   // iPhone no Safari (ainda não instalado): ensina a "baixar como app"
@@ -95,7 +96,7 @@
   function irPara(nova) {
     aba = nova; history.replaceState(null, '', '#' + nova);
     document.querySelectorAll('aside [data-aba]').forEach((b) => b.classList.toggle('ativo', b.dataset.aba === (nova === 'revenda' ? 'encomendas' : nova)));
-    ({ pdv, revenda, perfil, vendedoras, produtos, producao, senha, encomendas: entregar }[nova])().catch((e) => toast(e.message));
+    ({ pdv, revenda, perfil, vendedoras, produtos, ideias, producao, senha, encomendas: entregar }[nova])().catch((e) => toast(e.message));
   }
 
   // ---------- Catálogo e escolha de opções (compartilhado entre PDV e revenda) ----------
@@ -839,6 +840,10 @@
   // Mesma ficha do painel dos sócios (tamanhos, cores, promoção, fotos…), sem excluir nem os botões do ML/TikTok
   const formProduto = (p) => ProdutoForm.abrir(p, { api, esc, brl, toast, abrirGaveta, fecharGaveta, reduzirFoto, reaisTexto: (c) => (c === null || c === undefined ? '' : reaisInput(c)),
     categorias: () => categoriasLoja, aoMudar: produtos, canais: me.papel === 'socio', podeExcluir: me.papel === 'socio' });
+
+  const ideias = () => Ideias.montar($('#conteudo'), { api, esc, toast, abrirGaveta, fecharGaveta, foto, semAcento, irParaProducao: () => irPara('producao'),
+    formIdeia: (p, aoMudar) => ProdutoForm.abrir(p, { api, esc, brl, toast, abrirGaveta, fecharGaveta, reduzirFoto, reaisTexto: (c) => (c === null || c === undefined ? '' : reaisInput(c)),
+      ideia: true, categorias: () => categoriasLoja, aoMudar, canais: false, podeExcluir: me.papel === 'socio' }) });
 
   // ---------- Perfil da vendedora: o que vendeu e o que recebeu ----------
   // Sócios: o perfil de cada vendedora (o que vendeu, o que recebeu e o repasse ajustável)
