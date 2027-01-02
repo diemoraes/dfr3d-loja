@@ -234,6 +234,51 @@ CREATE TABLE IF NOT EXISTS revenda_pedidos (
 );
 CREATE INDEX IF NOT EXISTS idx_revenda_usuario ON revenda_pedidos(usuario_id);
 
+-- Produção (quadro estilo Trello): impressoras, insumos e um cartão por peça
+CREATE TABLE IF NOT EXISTS impressoras (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  nome        TEXT UNIQUE NOT NULL COLLATE NOCASE,
+  modelo      TEXT DEFAULT '',
+  local       TEXT DEFAULT '',
+  observacoes TEXT DEFAULT '',
+  ativo       INTEGER DEFAULT 1,
+  criado_em   TEXT DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS insumos (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  nome           TEXT NOT NULL,
+  tipo           TEXT NOT NULL DEFAULT 'outro',   -- filamento | argola | saco | embalagem | outro
+  cor            TEXT DEFAULT '',
+  unidade        TEXT NOT NULL DEFAULT 'un',      -- g | un | m
+  estoque        INTEGER NOT NULL DEFAULT 0,
+  estoque_minimo INTEGER DEFAULT 0,
+  observacoes    TEXT DEFAULT '',
+  ativo          INTEGER DEFAULT 1,
+  criado_em      TEXT DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS producao_cartoes (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  titulo           TEXT NOT NULL,
+  coluna           TEXT NOT NULL DEFAULT 'fila',
+  posicao          INTEGER NOT NULL DEFAULT 0,
+  categoria        TEXT DEFAULT '',
+  link             TEXT DEFAULT '',
+  quantidade       INTEGER NOT NULL DEFAULT 1,
+  cor              TEXT DEFAULT '',
+  impressora_id    INTEGER REFERENCES impressoras(id) ON DELETE SET NULL,
+  observacoes      TEXT DEFAULT '',
+  repasse_cents    INTEGER,                       -- "Valor Repasse - DFR" da planilha
+  revenda_cents    INTEGER,                       -- "Valor Revenda - Kelly" da planilha
+  pedido_codigo    TEXT DEFAULT '',               -- pedido ou encomenda de revenda de origem
+  insumos          TEXT DEFAULT '[]',             -- [{insumo_id, quantidade}] gastos na peça
+  insumos_baixados INTEGER DEFAULT 0,             -- 1 = já descontados do estoque (cartão em Pronto)
+  criado_em        TEXT DEFAULT (datetime('now','localtime')),
+  atualizado_em    TEXT DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_producao_coluna ON producao_cartoes(coluna, posicao);
+
 CREATE INDEX IF NOT EXISTS idx_pedidos_status ON pedidos(status);
 CREATE INDEX IF NOT EXISTS idx_produtos_ativo ON produtos(ativo);
 CREATE INDEX IF NOT EXISTS idx_avaliacoes_produto ON avaliacoes(produto_id, aprovada);

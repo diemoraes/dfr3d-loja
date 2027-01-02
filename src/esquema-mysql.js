@@ -208,7 +208,51 @@ export const TABELAS_MYSQL = [
     INDEX idx_revenda_usuario (usuario_id),
     CONSTRAINT fk_revenda_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios(id)
   ) ${OPCOES}`,
+
+  `CREATE TABLE IF NOT EXISTS impressoras (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    nome VARCHAR(80) NOT NULL UNIQUE,
+    modelo ${V(120)}, local ${V(120)},
+    observacoes TEXT,
+    ativo TINYINT DEFAULT 1,
+    criado_em ${AGORA}
+  ) ${OPCOES}`,
+
+  `CREATE TABLE IF NOT EXISTS insumos (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    nome VARCHAR(160) NOT NULL,
+    tipo VARCHAR(20) NOT NULL DEFAULT 'outro',
+    cor ${V(60)},
+    unidade VARCHAR(10) NOT NULL DEFAULT 'un',
+    estoque INT NOT NULL DEFAULT 0,
+    estoque_minimo INT DEFAULT 0,
+    observacoes TEXT,
+    ativo TINYINT DEFAULT 1,
+    criado_em ${AGORA}
+  ) ${OPCOES}`,
+
+  `CREATE TABLE IF NOT EXISTS producao_cartoes (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    titulo VARCHAR(255) NOT NULL,
+    coluna VARCHAR(20) NOT NULL DEFAULT 'fila',
+    posicao INT NOT NULL DEFAULT 0,
+    categoria ${V(120)},
+    link ${V(600)},
+    quantidade INT NOT NULL DEFAULT 1,
+    cor ${V(120)},
+    impressora_id INT NULL,
+    observacoes TEXT,
+    repasse_cents INT NULL,
+    revenda_cents INT NULL,
+    pedido_codigo ${V(40)},
+    insumos TEXT,
+    insumos_baixados TINYINT DEFAULT 0,
+    criado_em ${AGORA},
+    atualizado_em ${AGORA},
+    INDEX idx_producao_coluna (coluna, posicao),
+    CONSTRAINT fk_cartao_impressora FOREIGN KEY (impressora_id) REFERENCES impressoras(id) ON DELETE SET NULL
+  ) ${OPCOES}`,
 ];
 
 /** Ordem para copiar dados (pais antes dos filhos). */
-export const ORDEM_TABELAS = ['produtos', 'clientes', 'pedidos', 'historico', 'encomendas', 'cupons', 'avaliacoes', 'posts', 'perguntas', 'ajustes', 'usuarios', 'revenda_pedidos'];
+export const ORDEM_TABELAS = ['produtos', 'clientes', 'pedidos', 'historico', 'encomendas', 'cupons', 'avaliacoes', 'posts', 'perguntas', 'ajustes', 'usuarios', 'revenda_pedidos', 'impressoras', 'insumos', 'producao_cartoes'];

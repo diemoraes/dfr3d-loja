@@ -15,6 +15,7 @@ import { rotasConteudo } from './src/routes/conteudo.js';
 import { rotasPerguntas } from './src/routes/perguntas.js';
 import { rotasConfiguracoes } from './src/routes/configuracoes.js';
 import { rotasVendas } from './src/routes/vendas.js';
+import { rotasProducao } from './src/routes/producao.js';
 import { renderizar, sitemap, robots } from './src/seo.js';
 import { iniciarTarefas } from './src/tarefas.js';
 
@@ -27,6 +28,7 @@ rotasConteudo(router);
 rotasPerguntas(router);
 rotasConfiguracoes(router);
 rotasVendas(router);
+rotasProducao(router);
 
 // URLs amigáveis -> páginas HTML
 const PAGINAS = [

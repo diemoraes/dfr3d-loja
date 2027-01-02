@@ -87,3 +87,19 @@ tbody tr:hover { background: var(--painel); }
   .pdv { grid-template-columns: 1fr; }
   .carrinho-pdv { position: static; }
 }
+/* Produção: quadro estilo Trello */
+.abas-prod, .filtros-prod { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.filtros-prod { margin-bottom: 1rem; }
+.filtros-prod input, .filtros-prod select { width: auto; min-width: 180px; }
+.quadro { display: flex; gap: 1rem; overflow-x: auto; padding-bottom: 1rem; align-items: flex-start; }
+.coluna-prod { flex: 0 0 280px; background: var(--grafite); border: 1px solid var(--linha); border-radius: var(--raio); padding: .8rem; display: flex; flex-direction: column; gap: .6rem; max-height: calc(100vh - 220px); }
+.coluna-prod header { display: flex; justify-content: space-between; }
+.lista-prod { display: flex; flex-direction: column; gap: .5rem; min-height: 60px; overflow-y: auto; }
+.cartao-prod { background: var(--painel); border: 1px solid var(--linha); border-radius: 10px; padding: .6rem .7rem; cursor: grab; font-size: .9rem; }
+.cartao-prod:hover { border-color: var(--vermelho); }
+.cartao-prod.arrastando { opacity: .4; }
+.cartao-prod .titulo { font-weight: 600; line-height: 1.3; }
+.etiquetas-prod { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .4rem; font-size: .75rem; }
+.etiquetas-prod span { background: #0d0d10; border-radius: 6px; padding: .05rem .4rem; }
+.etiquetas-prod .imp { background: #1e3a8a; color: #bfdbfe; }
+.etiquetas-prod .ped { background: #3f1d1d; color: #fecaca; }

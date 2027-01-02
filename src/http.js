@@ -125,6 +125,14 @@ export const limpar = (v, max = 500) => (v ?? '').toString().trim().slice(0, max
 export const soDigitos = (v) => (v ?? '').toString().replace(/\D/g, '');
 export const emailValido = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e);
 
+/** Valor em reais digitado ("15,00", "R$ 1.234,50", 15.5) → centavos. NaN se inválido. */
+export const reais = (v) => {
+  if (typeof v === 'number') return Math.round(v * 100);
+  const s = String(v ?? '').replace(/R\$/i, '').trim();
+  const n = Math.round(parseFloat(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s) * 100);
+  return Number.isFinite(n) ? n : NaN;
+};
+
 export function exigir(cond, msg) { if (!cond) throw new HttpError(400, msg); }
 
 export function slugify(t) {

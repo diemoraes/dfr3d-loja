@@ -53,6 +53,7 @@
         <button data-aba="encomendas">Encomendas <span class="badge" id="b-encomendas" hidden></span></button>
         <button data-aba="revenda">Revenda <span class="badge" id="b-revenda" hidden></span></button>
         <button data-aba="perguntas">Perguntas <span class="badge" id="b-perguntas" hidden></span></button>
+        <button data-aba="producao">Produção</button>
         <button data-aba="produtos">Produtos</button>
         <button data-aba="clientes">Clientes</button>
         <button data-aba="blog">Blog</button>
@@ -72,7 +73,7 @@
   function irPara(nova) {
     aba = nova; location.hash = nova;
     document.querySelectorAll('aside [data-aba]').forEach((b) => b.classList.toggle('ativo', b.dataset.aba === nova));
-    ({ resumo, pedidos, encomendas, revenda, perguntas, produtos, clientes, blog, site, cupons, avaliacoes, integracoes, configuracoes }[nova] || resumo)().catch?.((e) => toast(e.message));
+    ({ resumo, pedidos, encomendas, revenda, producao, perguntas, produtos, clientes, blog, site, cupons, avaliacoes, integracoes, configuracoes }[nova] || resumo)().catch?.((e) => toast(e.message));
   }
 
   async function atualizarBadges() {
@@ -102,9 +103,11 @@
         <button class="caixa" data-ir="pedidos" data-status="aguardando_pagamento"><div class="suave">Aguardando pagamento</div><div class="valor">${n('aguardando_pagamento')}</div></button>
         <button class="caixa" data-ir="encomendas"><div class="suave">Encomendas novas</div><div class="valor vermelho">${r.encomendasNovas}</div></button>
         <button class="caixa" data-ir="revenda"><div class="suave">Revenda pendente</div><div class="valor vermelho">${r.revendaPendentes}</div></button>
+        <button class="caixa" data-ir="producao"><div class="suave">Imprimindo agora</div><div class="valor">${r.imprimindo}</div></button>
         <button class="caixa" data-ir="perguntas"><div class="suave">Perguntas sem resposta</div><div class="valor vermelho">${r.perguntasPendentes}</div></button>
         <button class="caixa" data-ir="avaliacoes"><div class="suave">Avaliações para aprovar</div><div class="valor">${r.avaliacoesPendentes}</div></button>
       </div>
+      ${r.insumosBaixos.length ? `<div class="caixa"><h3>Insumos acabando</h3>${r.insumosBaixos.map((i) => `<div>${esc(i.nome)}${i.cor ? ` · ${esc(i.cor)}` : ''}: <strong class="vermelho">${i.estoque} ${esc(i.unidade)}</strong> <span class="suave">(mínimo ${i.estoque_minimo})</span></div>`).join('')}</div>` : ''}
       ${r.estoqueBaixo.length ? `<div class="caixa"><h3>Estoque baixo</h3>${r.estoqueBaixo.map((p) => `<div>${esc(p.nome)}: <strong>${p.estoque}</strong></div>`).join('')}</div>` : ''}`;
     c.querySelectorAll('[data-ir]').forEach((b) => b.onclick = () => { filtroStatus = b.dataset.status || ''; irPara(b.dataset.ir); });
   }
@@ -172,6 +175,7 @@
         <div class="campo"><label for="notas">Anotações internas (o cliente não vê)</label><textarea id="notas" style="min-height:70px">${esc(p.notas_internas)}</textarea></div>
         <div class="acoes-gaveta">
           <button class="btn"><span>Salvar</span></button>
+          ${p.status !== 'cancelado' ? botaoProducao(p.codigo) : ''}
           ${p.status === 'aguardando_pagamento' && pagamentoOnline ? '<button type="button" class="btn contorno" id="gerar-link"><span>Gerar link de pagamento</span></button>' : ''}
         </div>
       </form>
@@ -228,6 +232,16 @@
   });
 
   // ---------- Encomendas ----------
+  // ---------- Produção (quadro, insumos e impressoras: public/js/producao.js) ----------
+  const ctxProducao = () => ({ api, esc, brl, data, toast, abrirGaveta, fecharGaveta, conteudo: $('#conteudo') });
+  const producao = () => Producao.abrir(ctxProducao());
+  const botaoProducao = (codigo) => `<button type="button" class="btn contorno" data-producao="${esc(codigo)}"><span>🗂️ Enviar para a produção</span></button>`;
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-producao]'); if (!b) return;
+    b.disabled = true;
+    try { await Producao.enviarPedido(ctxProducao(), b.dataset.producao); } catch (err) { toast(err.message); b.disabled = false; }
+  });
+
   // ---------- Revenda (encomendas da vendedora pelo preço de revenda) ----------
   let filtroRevenda = '';
   async function revenda() {
@@ -265,7 +279,7 @@
       <form id="form-revenda" style="margin-top:1.2rem">
         <div class="campo"><label for="rev-status">Status</label><select id="rev-status">${Object.entries(statusNomes).map(([k, v]) => `<option value="${k}" ${k === r.status ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
         <div class="campo"><label for="rev-resposta">Recado para a vendedora <span class="suave">(ela vê no histórico)</span></label><textarea id="rev-resposta" style="min-height:70px" placeholder="Ex.: fica pronto na quinta; a cor azul acabou, mandamos preto.">${esc(r.resposta)}</textarea></div>
-        <div class="acoes-gaveta"><button class="btn"><span>Salvar</span></button></div>
+        <div class="acoes-gaveta"><button class="btn"><span>Salvar</span></button>${botaoProducao(r.codigo)}</div>
       </form>`);
     $('#form-revenda').onsubmit = async (e) => {
       e.preventDefault();

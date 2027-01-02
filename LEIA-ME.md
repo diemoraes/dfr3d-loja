@@ -24,6 +24,20 @@ Loja virtual em Node.js com vitrine, carrinho, Mercado Pago (Pix com desconto, c
 | 12 | **Backup diário** do banco (guarda 14 dias). Dá para baixar no painel e, se quiser, receber por e-mail. | `BACKUP_*` |
 | 13 | **Estoque sincronizado com o Mercado Livre**: venda no site atualiza o anúncio; venda no ML baixa o estoque no site. | `ML_*` + painel → Integrações |
 
+### Novo: controle de produção (painel → Produção)
+- **🗂️ Quadro** estilo Trello, com um cartão por peça. Arraste os cartões entre **Ideias → A imprimir → Imprimindo → Acabamento → Pronto**.
+  - Cada cartão tem impressora, quantidade, cor, categoria, link do modelo, repasse DFR, revenda Kelly, pedido de origem e observações.
+  - Dá para filtrar por impressora, categoria ou busca. No celular, troque a etapa dentro do cartão.
+- **Enviar para a produção:** botão no pedido (loja ou PDV) e na encomenda de revenda. Ele cria um cartão em "A imprimir" para cada item.
+- **🧵 Insumos:** filamentos, argolas, sacos, embalagens etc., com estoque em gramas, unidades ou metros e um aviso de mínimo.
+  - Os insumos gastos em cada peça saem do estoque quando o cartão chega em **Pronto** e voltam se ele sair de lá.
+  - Os que estão abaixo do mínimo aparecem no Resumo.
+- **🖨️ Impressoras:** cadastro e o que cada uma está imprimindo agora (Livre / Imprimindo / Parada).
+- **📥 Importar planilha:** cole o link da planilha "Peças para Imprimir" do Google. Ela precisa estar compartilhada com "qualquer pessoa com o link".
+  - Cada seção vira uma categoria.
+  - Uma impressora na coluna "Feito" manda a peça para Pronto (a impressora é cadastrada sozinha). Com quantidade vai para A imprimir; sem nada, para Ideias.
+  - Importar de novo não duplica.
+
 ### Novo: usuários, PDV e encomendas de revenda (/vendas)
 - **Login com usuário e senha.** Usuários criados sozinhos: `diego` e `renato` (sócios) e `kelly` (vendedora).
   - Diego e Renato entram com a **senha antiga do painel** até definirem a própria em **Configurações → Sua senha**.

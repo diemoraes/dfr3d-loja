@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { db, ehMysql, dataHoraLocal, gerarCodigo, produtoPublico, registrarHistorico, atualizarStatusPedido, lerJson, lerAjuste, salvarAjuste, STATUS_PEDIDO, STATUS_ENCOMENDA } from '../db.js';
-import { sendJson, readJson, HttpError, limpar, soDigitos, exigir, slugify, serveFile, redirect } from '../http.js';
+import { sendJson, readJson, HttpError, limpar, soDigitos, exigir, slugify, serveFile, redirect, reais } from '../http.js';
 import { login, logoutCookie, usuarioLogado, exigirAdmin } from '../auth.js';
 import { emitir } from '../eventos.js';
 import { salvarImagem, salvarImagemBuffer, apagarImagem, privadoDir } from '../uploads.js';
@@ -17,12 +17,6 @@ import * as TT from '../tiktokshop.js';
 import { atualizarPrecosCanais } from '../preco-automatico.js';
 import { gerarCaptcha, exigirCaptcha, turnstileAtivo } from '../captcha.js';
 
-const reais = (v) => {
-  if (typeof v === 'number') return Math.round(v * 100);
-  const s = String(v ?? '').trim();
-  const n = Math.round(parseFloat(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s) * 100);
-  return Number.isFinite(n) ? n : NaN;
-};
 const inteiroOuNulo = (v) => (v === '' || v === null || v === undefined ? null : Math.max(0, Math.floor(Number(v))));
 
 function dadosProduto(b) {
@@ -138,7 +132,9 @@ export function rotasAdmin(r) {
     const perguntasPendentes = db.prepare("SELECT COUNT(*) n FROM perguntas WHERE resposta = ''").get().n;
     const revendaPendentes = db.prepare("SELECT COUNT(*) n FROM revenda_pedidos WHERE status = 'pendente'").get().n;
     const estoqueBaixo = db.prepare('SELECT id, nome, estoque FROM produtos WHERE ativo = 1 AND estoque IS NOT NULL AND estoque <= 2 ORDER BY estoque').all();
-    sendJson(res, 200, { porStatus, statusNomes: STATUS_PEDIDO, vendasMes, encomendasNovas, avaliacoesPendentes, perguntasPendentes, revendaPendentes, estoqueBaixo });
+    const insumosBaixos = db.prepare('SELECT id, nome, cor, unidade, estoque, estoque_minimo FROM insumos WHERE ativo = 1 AND estoque <= estoque_minimo ORDER BY nome').all();
+    const imprimindo = db.prepare("SELECT COUNT(*) n FROM producao_cartoes WHERE coluna = 'imprimindo'").get().n;
+    sendJson(res, 200, { porStatus, statusNomes: STATUS_PEDIDO, vendasMes, encomendasNovas, avaliacoesPendentes, perguntasPendentes, revendaPendentes, estoqueBaixo, insumosBaixos, imprimindo });
   });
 
   // ---------- Produtos ----------
